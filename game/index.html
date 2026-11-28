@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Hamsy &amp; Foxy — Act 1: Overgrown Clockwork Courtyard</title>
+    <style>
+      :root {
+        --bg: #0c141a;
+        --panel: #161d24;
+        --panel-2: #1c2630;
+        --border: #c99238;
+        --teal: #3cc7b2;
+        --amber: #ffd452;
+        --coral: #ff7b54;
+        --text: #f5ebd6;
+        --muted: #9eb0bc;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: radial-gradient(circle at top, #172a36 0%, var(--bg) 70%);
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 10px;
+        gap: 8px;
+      }
+      .hidden {
+        display: none !important;
+      }
+
+      /* ---------------- HOME SCREEN ---------------- */
+      #home-screen {
+        width: min(520px, 100%);
+        background: linear-gradient(180deg, #1b2833 0%, var(--panel) 100%);
+        border: 2px solid var(--border);
+        border-radius: 14px;
+        padding: 22px 20px;
+        box-shadow: 0 22px 55px rgba(0, 0, 0, 0.65);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .home-header {
+        text-align: center;
+      }
+      .home-badge {
+        display: inline-block;
+        font-size: 11px;
+        letter-spacing: 1px;
+        color: var(--teal);
+        border: 1px solid rgba(60, 199, 178, 0.45);
+        border-radius: 999px;
+        padding: 3px 10px;
+        margin-bottom: 8px;
+      }
+      .home-title {
+        margin: 0;
+        font-size: clamp(22px, 5vw, 28px);
+        color: var(--amber);
+        letter-spacing: 1px;
+      }
+      .home-sub {
+        margin: 6px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .home-section {
+        background: var(--panel-2);
+        border: 1px solid #30424f;
+        border-radius: 10px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .home-section-label {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: var(--muted);
+      }
+      .stage-pills {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+      .stage-pill {
+        padding: 8px 6px;
+        font-size: 12px;
+        border-radius: 7px;
+      }
+      .stage-pill.selected {
+        border-color: var(--amber);
+        background: #2d3b47;
+        color: var(--amber);
+        font-weight: 700;
+      }
+      .join-row {
+        display: flex;
+        gap: 8px;
+      }
+      .join-row input {
+        flex: 1;
+        width: auto;
+        font-size: 15px;
+        letter-spacing: 2px;
+        padding: 10px 12px;
+      }
+      .btn-primary {
+        background: linear-gradient(180deg, #d89d3e 0%, #b37822 100%);
+        color: #10161b;
+        border-color: var(--amber);
+        font-weight: 800;
+        padding: 11px 14px;
+        font-size: 14px;
+      }
+      .btn-primary:hover {
+        background: linear-gradient(180deg, #e7ae4f 0%, #c6882c 100%);
+      }
+      .btn-teal {
+        background: #1d4a46;
+        border-color: var(--teal);
+        color: #e9fffb;
+        font-weight: 700;
+        padding: 10px 14px;
+        font-size: 13px;
+      }
+      .btn-teal:hover {
+        background: #25615c;
+      }
+      .btn-ghost {
+        background: transparent;
+        border-color: #465864;
+        color: var(--text);
+        padding: 9px 12px;
+        font-size: 12px;
+      }
+      #home-error {
+        min-height: 16px;
+        font-size: 12px;
+        color: var(--coral);
+        text-align: center;
+      }
+      .home-roles {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .home-role-chip {
+        background: rgba(12, 20, 26, 0.55);
+        border: 1px solid #2b3a44;
+        border-radius: 7px;
+        padding: 8px;
+      }
+      .home-role-chip strong.p1 {
+        color: var(--teal);
+      }
+      .home-role-chip strong.p2 {
+        color: var(--amber);
+      }
+
+      /* ---------------- GAME SHELL ---------------- */
+      #game-shell {
+        width: min(960px, 100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+      .top-bar {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        background: var(--panel);
+        border: 2px solid var(--border);
+        border-radius: 8px;
+        padding: 7px 10px;
+      }
+      .brand {
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        color: var(--amber);
+        font-size: 13px;
+      }
+      .controls-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+      }
+      button,
+      input {
+        background: #202a33;
+        color: var(--text);
+        border: 1px solid #596c78;
+        border-radius: 6px;
+        padding: 5px 9px;
+        font-family: inherit;
+        font-size: 12px;
+      }
+      button {
+        cursor: pointer;
+        transition: border-color 0.15s, background 0.15s, transform 0.06s;
+      }
+      button:hover {
+        border-color: var(--amber);
+        background: #2b3845;
+      }
+      input {
+        width: 82px;
+        text-transform: uppercase;
+        text-align: center;
+      }
+      #room-badge {
+        border-color: var(--teal);
+        color: var(--teal);
+        font-weight: 700;
+      }
+      #game-canvas {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border: 3px solid var(--border);
+        border-radius: 8px;
+        box-shadow: 0 18px 45px rgba(0, 0, 0, 0.6);
+        image-rendering: pixelated;
+        background: #0f202c;
+        touch-action: none;
+      }
+      .footer-bar {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        font-size: 12px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid #354652;
+        border-radius: 6px;
+        padding: 8px 10px;
+      }
+      .card strong.p1 {
+        color: var(--teal);
+      }
+      .card strong.p2 {
+        color: var(--amber);
+      }
+      #net-status {
+        font-size: 11px;
+        color: var(--teal);
+      }
+
+      /* ---------------- MOBILE TOUCH GAMEPAD ---------------- */
+      #touch-controls {
+        width: 100%;
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        background: rgba(22, 29, 36, 0.94);
+        border: 1px solid #3d515e;
+        border-radius: 10px;
+        padding: 8px 10px;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #touch-controls.force-show {
+        display: flex;
+      }
+      #touch-controls.force-hide {
+        display: none;
+      }
+      .touch-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      #touch-role-toggle {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 5px 10px;
+      }
+      #touch-controls[data-role="foxy"] #touch-role-toggle {
+        border-color: var(--teal);
+        color: var(--teal);
+      }
+      #touch-controls[data-role="hamsy"] #touch-role-toggle {
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+      .touch-pad-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .touch-dpad {
+        display: flex;
+        gap: 10px;
+      }
+      .touch-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .touch-btn {
+        min-width: 58px;
+        min-height: 54px;
+        padding: 8px 12px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 800;
+        background: #22303c;
+        border: 2px solid #5c7280;
+        color: var(--text);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .touch-btn.dpad-btn {
+        min-width: 64px;
+        font-size: 20px;
+      }
+      .touch-btn.jump-btn {
+        border-color: var(--amber);
+        background: #3a311a;
+        color: var(--amber);
+      }
+      .touch-btn.ability-btn {
+        border-color: var(--teal);
+        background: #1a373a;
+        color: #dffef8;
+      }
+      .touch-btn.active {
+        transform: scale(0.95);
+        filter: brightness(1.3);
+        border-color: #ffffff;
+      }
+      #touch-reset {
+        min-height: 30px;
+        padding: 4px 10px;
+        font-size: 11px;
+      }
+
+      @media (pointer: coarse), (max-width: 900px) {
+        body {
+          justify-content: flex-start;
+          padding: 6px;
+        }
+        #touch-controls:not(.force-hide) {
+          display: flex;
+        }
+        .footer-bar {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- HOME SCREEN -->
+    <main id="home-screen">
+      <div class="home-header">
+        <div class="home-badge">ACT 1 · CO-OP PLATFORMER</div>
+        <h1 class="home-title">HAMSY &amp; FOXY</h1>
+        <p class="home-sub">
+          Overgrown Clockwork Courtyard — host a room with a 4-letter code or
+          join your partner on desktop or mobile.
+        </p>
+      </div>
+
+      <div class="home-section">
+        <div class="home-section-label">1. Select Starting Stage</div>
+        <div class="stage-pills">
+          <button class="stage-pill selected" data-home-stage="0">1-1 Courtyard</button>
+          <button class="stage-pill" data-home-stage="1">1-2 Bird Tower</button>
+          <button class="stage-pill" data-home-stage="2">1-3 Belfry Fuel</button>
+        </div>
+      </div>
+
+      <div class="home-section">
+        <div class="home-section-label">2. Online Co-op (Cloudflare Rooms)</div>
+        <button id="home-btn-host" class="btn-primary">
+          Host a Room (Play as P1 Foxy)
+        </button>
+        <div class="join-row">
+          <input
+            id="home-room-code"
+            placeholder="CODE"
+            maxlength="8"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="home-btn-join" class="btn-teal">Join with Code</button>
+        </div>
+        <div id="home-error" aria-live="polite"></div>
+      </div>
+
+      <button id="home-btn-local" class="btn-ghost">
+        Play Local 2-Player (Shared Keyboard / Solo Touch Test)
+      </button>
+
+      <div class="home-roles">
+        <div class="home-role-chip">
+          <strong class="p1">P1 FOXY (Host)</strong><br />
+          Shadow Dash, Bird-Rope Swing, Fox Toss &amp; Decoy
+        </div>
+        <div class="home-role-chip">
+          <strong class="p2">P2 HAMSY (Guest)</strong><br />
+          26px Tunnel Roll, Brass Wheels &amp; Acorn Nut-Jetpack
+        </div>
+      </div>
+    </main>
+
+    <!-- IN-GAME SHELL -->
+    <section id="game-shell" class="hidden">
+      <div class="top-bar">
+        <div>
+          <div class="brand">HAMSY &amp; FOXY · ACT 1</div>
+          <div id="net-status">Local 2-Player Mode (Shared Keyboard)</div>
+        </div>
+        <div class="controls-row">
+          <button id="btn-home">Home</button>
+          <button id="room-badge" class="hidden" title="Tap to copy room code">
+            ROOM: ----
+          </button>
+          <button data-stage="0">1-1</button>
+          <button data-stage="1">1-2</button>
+          <button data-stage="2">1-3</button>
+          <button id="btn-touch-toggle" title="Toggle on-screen touch controls">
+            Touch Pad
+          </button>
+          <button id="btn-local">Local 2P</button>
+        </div>
+      </div>
+
+      <canvas id="game-canvas"></canvas>
+
+      <!-- MOBILE TOUCH GAMEPAD -->
+      <div id="touch-controls" data-role="foxy">
+        <div class="touch-meta">
+          <button id="touch-role-toggle" type="button">CONTROLLING: FOXY ⇄</button>
+          <button id="touch-reset" type="button">↺ Reset Stage</button>
+        </div>
+        <div class="touch-pad-row">
+          <div class="touch-dpad">
+            <button class="touch-btn dpad-btn" data-touch-action="left" type="button">
+              ◀
+            </button>
+            <button class="touch-btn dpad-btn" data-touch-action="right" type="button">
+              ▶
+            </button>
+          </div>
+          <div class="touch-actions">
+            <button class="touch-btn ability-btn" data-touch-action="ability1" type="button">
+              DASH
+            </button>
+            <button class="touch-btn ability-btn" data-touch-action="ability2" type="button">
+              TOSS / ROPE
+            </button>
+            <button class="touch-btn ability-btn" data-touch-action="ability3" type="button">
+              DECOY
+            </button>
+            <button class="touch-btn jump-btn" data-touch-action="jump" type="button">
+              JUMP
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bar">
+        <div class="card">
+          <strong class="p1">P1 FOXY (Sly Rogue):</strong>
+          <code>A / D</code> Run &amp; Pump Swing · <code>W / Space</code> Jump / Launch ·
+          <code>L-Shift</code> Shadow Dash · <code>E</code> Fox Toss / Catch Bird-Rope ·
+          <code>F / Q</code> Decoy · <code>R</code> Reset
+        </div>
+        <div class="card">
+          <strong class="p2">P2 HAMSY (Mechanic):</strong>
+          <code>← / →</code> (or <code>J/L</code>) Move · <code>↑</code> (or <code>I</code>) Jump ·
+          <code>↓</code> (or <code>K</code>) Ball Roll (Tunnels!) ·
+          <code>Enter / / / R-Shift</code> Wrench Valve / <strong>Acorn Nut-Jetpack</strong>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

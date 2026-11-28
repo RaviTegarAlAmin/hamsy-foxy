@@ -1,0 +1,28 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+game/dist/
+
+# Secrets & environment variables
+.env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.key
+*.p12
+*.secret
+
+# Local tooling, Cloudflare & agent state
+.wrangler/
+.agent_state/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

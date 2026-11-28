@@ -1,0 +1,704 @@
+import { ACT1_LEVELS } from "./levels/act1.js";
+import { stepBirdRopes, tryGrabBirdRope } from "./props/bird_rope.js";
+import { stepAcornJetpackThrust, stepFuelAcornNuts } from "./props/fuel_nut.js";
+import { stepMechanisms } from "./props/mechanisms.js";
+import { stepWheelAndLeverLocks } from "./props/wheel_lock.js";
+import {
+  FIXED_DT,
+  FOXY_H,
+  FOXY_W,
+  type GameState,
+  HAMSY_H,
+  HAMSY_ROLL_H,
+  HAMSY_ROLL_W,
+  HAMSY_W,
+  type PlayerInput,
+  type Rect,
+  VIEW_H,
+  VIEW_W,
+} from "./types.js";
+
+const GRAVITY = 960;
+const MAX_FALL = 560;
+
+export function rectsOverlap(a: Rect, b: Rect): boolean {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function computeCameraTarget(
+  foxy: Rect,
+  hamsy: Rect,
+  worldW: number,
+  worldH: number,
+): { x: number; y: number; zoom: number } {
+  const fx = foxy.x + foxy.w / 2;
+  const fy = foxy.y + foxy.h / 2;
+  const hx = hamsy.x + hamsy.w / 2;
+  const hy = hamsy.y + hamsy.h / 2;
+
+  const spanX = Math.abs(fx - hx) + 280;
+  const spanY = Math.abs(fy - hy) + 210;
+  const zoom = clamp(
+    Math.min(VIEW_W / spanX, VIEW_H / spanY, 1.0),
+    0.76,
+    1.0,
+  );
+
+  const visibleW = VIEW_W / zoom;
+  const visibleH = VIEW_H / zoom;
+  const midX = (fx + hx) / 2;
+  const midY = (fy + hy) / 2;
+
+  return {
+    x: clamp(midX - visibleW / 2, 0, Math.max(0, worldW - visibleW)),
+    y: clamp(midY - visibleH / 2, 0, Math.max(0, worldH - visibleH)),
+    zoom,
+  };
+}
+
+export function createLevelState(
+  levelIndex = 0,
+  carrySunseeds = 0,
+): GameState {
+  const idx = Math.max(0, Math.min(levelIndex, ACT1_LEVELS.length - 1));
+  const def = ACT1_LEVELS[idx];
+
+  const foxyRect: Rect = {
+    x: def.spawnFoxy.x,
+    y: def.spawnFoxy.y,
+    w: FOXY_W,
+    h: FOXY_H,
+  };
+  const hamsyRect: Rect = {
+    x: def.spawnHamsy.x,
+    y: def.spawnHamsy.y,
+    w: HAMSY_W,
+    h: HAMSY_H,
+  };
+
+  return {
+    levelIndex: idx,
+    levelId: def.id,
+    levelTitle: def.title,
+    worldWidth: def.worldWidth,
+    worldHeight: def.worldHeight,
+    camera: computeCameraTarget(
+      foxyRect,
+      hamsyRect,
+      def.worldWidth,
+      def.worldHeight,
+    ),
+    elapsedSec: 0,
+    totalSunseeds: carrySunseeds,
+    foxy: {
+      ...foxyRect,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      onGround: false,
+      coyoteTimer: 0,
+      hearts: 3,
+      invulnTimer: 0,
+      animTime: 0,
+      dashTimer: 0,
+      dashCooldown: 0,
+      hasAirDashed: false,
+      swingRopeId: null,
+      swingRadius: 0,
+      swingCooldown: 0,
+      tossCooldown: 0,
+      decoyCooldown: 0,
+      checkpointX: def.spawnFoxy.x,
+      checkpointY: def.spawnFoxy.y,
+      afterimages: [],
+    },
+    hamsy: {
+      ...hamsyRect,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      onGround: false,
+      coyoteTimer: 0,
+      hearts: 3,
+      invulnTimer: 0,
+      animTime: 0,
+      rolling: false,
+      rollAngle: 0,
+      wrenching: false,
+      inWheelId: null,
+      onFoxyHead: false,
+      jetpackUnlocked: def.jetpackUnlocked,
+      jetpackActive: false,
+      jetpackFuel: 0,
+      acornChargesHeld: 0,
+      checkpointX: def.spawnHamsy.x,
+      checkpointY: def.spawnHamsy.y,
+    },
+    platforms: def.platforms.map((p) => ({ ...p })),
+    gearBridges: def.gearBridges.map((b) => ({
+      ...b,
+      extended: b.defaultExtended,
+      progress: b.defaultExtended ? 1 : 0,
+    })),
+    brassGates: def.brassGates.map((g) => ({
+      ...g,
+      open: false,
+      openProgress: 0,
+    })),
+    valves: def.valves.map((v) => ({
+      ...v,
+      roleOnly: "hamsy",
+      progress: 0,
+      activated: false,
+    })),
+    plates: def.plates.map((p) => ({
+      ...p,
+      pressed: false,
+    })),
+    birdRopes: def.birdRopes.map((r) => ({
+      ...r,
+      unlocked: !r.unlockedBy || r.unlockedBy.length === 0,
+      angle: 0,
+      angularVel: 0,
+      swingCount: 0,
+    })),
+    hazards: def.hazards.map((h) => ({ ...h })),
+    sentries: def.sentries.map((s) => ({
+      ...s,
+      dir: 1,
+      distractedTimer: 0,
+    })),
+    sunseeds: def.sunseeds.map((s) => ({ ...s, collected: false })),
+    fuelNuts: def.fuelNuts.map((n) => ({
+      ...n,
+      available: true,
+      regrowTimer: 0,
+    })),
+    checkpoints: def.checkpoints.map((c) => ({ ...c, reached: false })),
+    decoy: null,
+    exitGate: { ...def.exitGate, foxyReady: false, hamsyReady: false },
+    hints: def.hints.map((h) => ({ ...h })),
+    particles: [],
+    triggeredBanter: {},
+    activeBanter: null,
+    roomCompleteTimer: 0,
+    actComplete: false,
+  };
+}
+
+function getActiveSolids(state: GameState): Rect[] {
+  const solids: Rect[] = [...state.platforms];
+  for (const b of state.gearBridges) {
+    if (b.progress > 0.55) {
+      solids.push({ x: b.x, y: b.y, w: b.w * b.progress, h: b.h });
+    }
+  }
+  for (const g of state.brassGates) {
+    if (g.openProgress < 0.7) {
+      solids.push({
+        x: g.x,
+        y: g.y,
+        w: g.w,
+        h: g.h * (1 - g.openProgress),
+      });
+    }
+  }
+  return solids;
+}
+
+function emitParticles(
+  state: GameState,
+  x: number,
+  y: number,
+  count: number,
+  color: string,
+  spread = 90,
+  vyBias = -60,
+): void {
+  const seedBase = Math.floor(state.elapsedSec * 60);
+  for (let i = 0; i < count; i += 1) {
+    const angle = (((seedBase * 23 + i * 79) % 360) * Math.PI) / 180;
+    const speed = 28 + ((seedBase * 11 + i * 37) % spread);
+    state.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed + vyBias,
+      life: 0.35 + (i % 3) * 0.08,
+      maxLife: 0.55,
+      color,
+      size: 2.5 + (i % 2),
+    });
+  }
+  if (state.particles.length > 140) {
+    state.particles.splice(0, state.particles.length - 140);
+  }
+}
+
+function moveAndCollide(
+  body: Rect & { vx: number; vy: number; onGround: boolean },
+  solids: Rect[],
+  dt: number,
+): void {
+  body.x += body.vx * dt;
+  for (const s of solids) {
+    if (rectsOverlap(body, s)) {
+      if (body.vx > 0) body.x = s.x - body.w;
+      else if (body.vx < 0) body.x = s.x + s.w;
+      body.vx = 0;
+    }
+  }
+
+  body.y += body.vy * dt;
+  body.onGround = false;
+  for (const s of solids) {
+    if (rectsOverlap(body, s)) {
+      if (body.vy > 0) {
+        body.y = s.y - body.h;
+        body.vy = 0;
+        body.onGround = true;
+      } else if (body.vy < 0) {
+        body.y = s.y + s.h;
+        body.vy = 0;
+      }
+    }
+  }
+}
+
+function respawnPlayer(
+  state: GameState,
+  who: "foxy" | "hamsy",
+  message: string,
+): void {
+  const p = who === "foxy" ? state.foxy : state.hamsy;
+  if (p.invulnTimer > 0) return;
+  p.hearts = Math.max(1, p.hearts - 1);
+  p.invulnTimer = 1.3;
+  p.x = p.checkpointX;
+  p.y = p.checkpointY;
+  p.vx = 0;
+  p.vy = 0;
+  if (who === "hamsy") {
+    state.hamsy.jetpackActive = false;
+  } else {
+    state.foxy.dashTimer = 0;
+    state.foxy.swingRopeId = null;
+    state.foxy.swingRadius = 0;
+  }
+  state.activeBanter = { speaker: who, text: message, timer: 2.2 };
+  emitParticles(state, p.x + p.w / 2, p.y + p.h / 2, 10, "#ff6624");
+}
+
+export function stepGame(
+  state: GameState,
+  foxyIn: PlayerInput,
+  hamsyIn: PlayerInput,
+  dt = FIXED_DT,
+): GameState {
+  state.elapsedSec += dt;
+
+  if (state.roomCompleteTimer > 0) {
+    state.roomCompleteTimer += dt;
+    if (state.roomCompleteTimer >= 1.6 && !state.actComplete) {
+      if (state.levelIndex + 1 < ACT1_LEVELS.length) {
+        return createLevelState(state.levelIndex + 1, state.totalSunseeds);
+      }
+      state.actComplete = true;
+    }
+    return state;
+  }
+
+  const solids = getActiveSolids(state);
+  const f = state.foxy;
+  const h = state.hamsy;
+  const prevFoxyX = f.x;
+  const prevFoxyY = f.y;
+
+  f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+  h.invulnTimer = Math.max(0, h.invulnTimer - dt);
+  f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+  f.tossCooldown = Math.max(0, f.tossCooldown - dt);
+  f.decoyCooldown = Math.max(0, f.decoyCooldown - dt);
+
+  if (state.activeBanter) {
+    state.activeBanter.timer -= dt;
+    if (state.activeBanter.timer <= 0) state.activeBanter = null;
+  }
+
+  f.afterimages = f.afterimages
+    .map((img) => ({ ...img, alpha: img.alpha - dt * 4.0 }))
+    .filter((img) => img.alpha > 0.05);
+
+  // ---------------- FOXY (P1: Sly Bipedal Rogue + Pendulum Bird-Rope) ----------------
+  if (foxyIn.ability3 && f.decoyCooldown <= 0 && !f.swingRopeId) {
+    state.decoy = {
+      x: f.x + f.w / 2 - 8,
+      y: f.y + f.h - 18,
+      timer: 5.5,
+    };
+    f.decoyCooldown = 1.2;
+    emitParticles(state, f.x + f.w / 2, f.y + f.h - 10, 8, "#ffd452");
+    state.activeBanter = {
+      speaker: "foxy",
+      text: "Tick-tock! Hey birdbrain—look over here!",
+      timer: 2.0,
+    };
+  }
+
+  // Action [E]: 1) Fox Toss Hamsy if close/on head, OR 2) Grab Dangling Bird-Rope
+  if (foxyIn.ability2 && !f.swingRopeId && f.tossCooldown <= 0) {
+    const dist = Math.hypot(
+      f.x + f.w / 2 - (h.x + h.w / 2),
+      f.y + f.h / 2 - (h.y + h.h / 2),
+    );
+    if (h.onFoxyHead || dist < 64) {
+      h.onFoxyHead = false;
+      h.onGround = false;
+      h.vx = f.facing * 205;
+      h.vy = -480;
+      h.y = Math.min(h.y, f.y - h.h - 2);
+      f.tossCooldown = 0.5;
+      emitParticles(state, h.x + h.w / 2, h.y + h.h, 10, "#3cc7b2", 80, -80);
+      state.activeBanter = {
+        speaker: "hamsy",
+        text: "WOOAAH—watch the goggles!",
+        timer: 1.8,
+      };
+    } else {
+      const grabbed = tryGrabBirdRope(f, state.birdRopes);
+      if (grabbed) {
+        emitParticles(state, grabbed.x, grabbed.y, 6, "#4fb8c9", 60, -20);
+      }
+    }
+  }
+
+  // Delegate Bird-Rope fixed-length pendulum physics to BirdRope prop component
+  const foxySwinging = stepBirdRopes(
+    f,
+    foxyIn,
+    state.birdRopes,
+    dt,
+    (x, y, count, color) => emitParticles(state, x, y, count, color, 60, -20),
+  );
+
+  if (!foxySwinging) {
+    const fMove = (foxyIn.right ? 1 : 0) - (foxyIn.left ? 1 : 0);
+    if (fMove !== 0 && f.dashTimer <= 0) {
+      f.facing = fMove > 0 ? 1 : -1;
+      f.animTime += dt * 11;
+    }
+
+    if (
+      foxyIn.ability1 &&
+      f.dashCooldown <= 0 &&
+      f.dashTimer <= 0 &&
+      (f.onGround || !f.hasAirDashed)
+    ) {
+      f.dashTimer = 0.14;
+      f.dashCooldown = 0.62;
+      if (!f.onGround) f.hasAirDashed = true;
+      f.vx = f.facing * 355;
+      f.vy = 0;
+      emitParticles(state, f.x + f.w / 2, f.y + f.h / 2, 8, "#3cc7b2", 60, 0);
+    }
+
+    if (f.dashTimer > 0) {
+      f.dashTimer = Math.max(0, f.dashTimer - dt);
+      f.vx = f.facing * 355;
+      f.vy = 0;
+      if (Math.floor(state.elapsedSec * 60) % 2 === 0) {
+        f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, alpha: 0.85 });
+      }
+    } else {
+      const targetVx = fMove * 218;
+      // Preserve higher pendulum launch momentum in mid-air while allowing steering!
+      const airControl = f.onGround ? 16 : 4.5;
+      f.vx += (targetVx - f.vx) * Math.min(1, dt * airControl);
+      f.coyoteTimer = f.onGround ? 0.1 : Math.max(0, f.coyoteTimer - dt);
+      if (foxyIn.jump && f.coyoteTimer > 0) {
+        f.vy = -410;
+        f.onGround = false;
+        f.coyoteTimer = 0;
+      }
+      f.vy = Math.min(MAX_FALL, f.vy + GRAVITY * dt);
+    }
+
+    moveAndCollide(f, solids, dt);
+    if (f.onGround) f.hasAirDashed = false;
+  }
+
+  const foxyDx = f.x - prevFoxyX;
+  const foxyDy = f.y - prevFoxyY;
+
+  // ---------------- HAMSY (P2: Compact Sturdy Mechanic Hamster) ----------------
+  if (h.onFoxyHead && f.dashTimer <= 0 && !f.swingRopeId) {
+    h.x += foxyDx;
+    h.y += foxyDy;
+  }
+  h.onFoxyHead = false;
+
+  const hMove = (hamsyIn.right ? 1 : 0) - (hamsyIn.left ? 1 : 0);
+  if (hMove !== 0) {
+    h.facing = hMove > 0 ? 1 : -1;
+    h.animTime += dt * 12;
+  }
+
+  // Compact Ball Roll
+  if (hamsyIn.ability1) {
+    if (!h.rolling) {
+      h.y += h.h - HAMSY_ROLL_H;
+      h.w = HAMSY_ROLL_W;
+      h.h = HAMSY_ROLL_H;
+      h.rolling = true;
+    }
+    h.rollAngle += h.vx * dt * 0.08;
+  } else if (h.rolling) {
+    const standRect: Rect = {
+      x: h.x - (HAMSY_W - h.w) / 2,
+      y: h.y + h.h - HAMSY_H,
+      w: HAMSY_W,
+      h: HAMSY_H,
+    };
+    if (!solids.some((s) => rectsOverlap(standRect, s))) {
+      h.y -= HAMSY_H - h.h;
+      h.w = HAMSY_W;
+      h.h = HAMSY_H;
+      h.rolling = false;
+    }
+  }
+
+  const hSpeed = h.rolling ? 260 : 184;
+  const targetHvx = hMove * hSpeed;
+  h.vx += (targetHvx - h.vx) * Math.min(1, dt * (h.rolling ? 10 : 16));
+
+  h.coyoteTimer = h.onGround ? 0.1 : Math.max(0, h.coyoteTimer - dt);
+  if (hamsyIn.jump && h.coyoteTimer > 0) {
+    h.vy = -345;
+    h.onGround = false;
+    h.coyoteTimer = 0;
+  }
+
+  // Delegate Wheel & Lever Locks to wheel_lock prop component
+  const busyWithWheel = stepWheelAndLeverLocks(
+    h,
+    hamsyIn,
+    state.valves,
+    state.elapsedSec,
+    dt,
+    {
+      onSpark: (x, y, count, color) => emitParticles(state, x, y, count, color, 80, -60),
+      onActivated: (v) => {
+        state.activeBanter = {
+          speaker: "hamsy",
+          text:
+            v.kind === "valve"
+              ? "Wheel's up to speed! Bridge locked & powered!"
+              : "Tightened & powered up! All yours, fox!",
+          timer: 2.0,
+        };
+      },
+    },
+  );
+
+  // Delegate Moment-Specific Acorn Nut-Jetpack to fuel_nut prop component
+  stepAcornJetpackThrust(
+    h,
+    hamsyIn,
+    busyWithWheel,
+    state.elapsedSec,
+    dt,
+    GRAVITY,
+    MAX_FALL,
+    (x, y, color) => emitParticles(state, x, y, 2, color, 30, 90),
+  );
+
+  const prevHBottom = h.y + h.h;
+  if (!h.inWheelId) {
+    moveAndCollide(h, solids, dt);
+  }
+
+  // Hamster Tower: solid head-stand on top of Foxy!
+  const overlapX = h.x + h.w > f.x + 2 && h.x < f.x + f.w - 2;
+  if (
+    !h.onGround &&
+    !h.inWheelId &&
+    f.dashTimer <= 0 &&
+    !f.swingRopeId &&
+    h.vy >= 0 &&
+    overlapX &&
+    prevHBottom <= f.y + 12 &&
+    h.y + h.h >= f.y - 2 &&
+    h.y + h.h <= f.y + 18
+  ) {
+    h.y = f.y - h.h;
+    h.vy = 0;
+    h.onGround = true;
+    h.onFoxyHead = true;
+  }
+
+  // Delegate Fuel Acorn Nuts pickup & anti-softlock regrow to fuel_nut prop component
+  stepFuelAcornNuts(
+    h,
+    state.fuelNuts,
+    dt,
+    (nut) => {
+      emitParticles(state, nut.x, nut.y, 12, "#ff9933", 90, -60);
+      state.activeBanter = {
+        speaker: "hamsy",
+        text: "Fuel Acorn loaded! 1 Nut-Jetpack burst ready!",
+        timer: 2.0,
+      };
+    },
+    (nut) => emitParticles(state, nut.x, nut.y, 6, "#ffe45c", 50, -30),
+  );
+
+  // ---------------- CHECKPOINTS & MECHANISMS ----------------
+  for (const cp of state.checkpoints) {
+    if (cp.reached) continue;
+    const cpBox: Rect = { x: cp.x - 24, y: cp.y - 68, w: 48, h: 68 };
+    if (rectsOverlap(f, cpBox) || rectsOverlap(h, cpBox)) {
+      cp.reached = true;
+      f.checkpointX = cp.x - 16;
+      f.checkpointY = cp.y - FOXY_H - 4;
+      h.checkpointX = cp.x + 16;
+      h.checkpointY = cp.y - HAMSY_H - 4;
+      emitParticles(state, cp.x, cp.y - 30, 14, "#3cc7b2", 100, -70);
+    }
+  }
+
+  if (state.decoy) {
+    state.decoy.timer -= dt;
+    if (state.decoy.timer <= 0) state.decoy = null;
+  }
+
+  // Delegate Plates, Gear Bridges, Brass Gates & Bird-Rope unlocks to mechanisms prop component
+  stepMechanisms(
+    f,
+    h,
+    state.decoy,
+    state.valves,
+    state.plates,
+    state.gearBridges,
+    state.brassGates,
+    state.birdRopes,
+    dt,
+  );
+
+  // ---------------- MECHANICAL CROW SENTRIES ----------------
+  for (const s of state.sentries) {
+    if (state.decoy) {
+      const distToDecoy = Math.hypot(state.decoy.x - s.x, state.decoy.y - s.y);
+      if (distToDecoy < 380) {
+        s.distractedTimer = Math.max(s.distractedTimer, 0.5);
+        s.dir = state.decoy.x >= s.x ? 1 : -1;
+      }
+    }
+    if (s.distractedTimer > 0) {
+      s.distractedTimer = Math.max(0, s.distractedTimer - dt);
+    } else {
+      s.x += s.dir * s.speed * dt;
+      if (s.x <= s.minX) {
+        s.x = s.minX;
+        s.dir = 1;
+      } else if (s.x >= s.maxX) {
+        s.x = s.maxX;
+        s.dir = -1;
+      }
+
+      const cone: Rect =
+        s.dir === 1
+          ? { x: s.x + 8, y: s.y - 12, w: s.visionRange, h: 72 }
+          : { x: s.x - s.visionRange, y: s.y - 12, w: s.visionRange, h: 72 };
+
+      if (rectsOverlap(f, cone) && f.dashTimer <= 0) {
+        respawnPlayer(state, "foxy", "CAW! Spotted by Corvus's crow—drop a Decoy [F]!");
+      }
+      if (rectsOverlap(h, cone) && !h.rolling) {
+        respawnPlayer(state, "hamsy", "Yikes! Crow spotlight—ask Foxy for a Decoy!");
+      }
+    }
+  }
+
+  // ---------------- HAZARDS, FALLS & SUNSEEDS ----------------
+  for (const haz of state.hazards) {
+    if (rectsOverlap(f, haz) && f.dashTimer <= 0) {
+      respawnPlayer(state, "foxy", "Ouch! Watch those brass thorns!");
+    }
+    if (rectsOverlap(h, haz)) {
+      respawnPlayer(state, "hamsy", "Whoa! Nearly dropped my wrench!");
+    }
+  }
+  if (f.y > state.worldHeight + 40) respawnPlayer(state, "foxy", "Whoa—deep drop!");
+  if (h.y > state.worldHeight + 40) respawnPlayer(state, "hamsy", "Oof—good thing I wear goggles!");
+
+  for (const seed of state.sunseeds) {
+    if (seed.collected) continue;
+    const sr: Rect = { x: seed.x - 10, y: seed.y - 10, w: 20, h: 20 };
+    if (rectsOverlap(f, sr) || rectsOverlap(h, sr)) {
+      seed.collected = true;
+      state.totalSunseeds += 1;
+      emitParticles(state, seed.x, seed.y, 10, "#ffe45c", 85, -50);
+    }
+  }
+
+  // ---------------- BANTER TRIGGERS ----------------
+  const def = ACT1_LEVELS[state.levelIndex];
+  for (const b of def.banter) {
+    if (state.triggeredBanter[b.id]) continue;
+    if (Math.max(f.x, h.x) >= b.triggerX) {
+      state.triggeredBanter[b.id] = true;
+      state.activeBanter = {
+        speaker: b.speaker,
+        text: b.text,
+        timer: b.duration ?? 3.6,
+      };
+    }
+  }
+
+  // ---------------- PARTICLES & CAMERA ----------------
+  for (const p of state.particles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 180 * dt;
+    p.life -= dt;
+  }
+  state.particles = state.particles.filter((p) => p.life > 0);
+
+  const camTarget = computeCameraTarget(
+    f,
+    h,
+    state.worldWidth,
+    state.worldHeight,
+  );
+  const lerp = Math.min(1, dt * 6.5);
+  state.camera.x += (camTarget.x - state.camera.x) * lerp;
+  state.camera.y += (camTarget.y - state.camera.y) * lerp;
+  state.camera.zoom += (camTarget.zoom - state.camera.zoom) * lerp;
+
+  // ---------------- TWIN-KEY EXIT GATE ----------------
+  state.exitGate.foxyReady = rectsOverlap(f, state.exitGate);
+  state.exitGate.hamsyReady = rectsOverlap(h, state.exitGate);
+  if (state.exitGate.foxyReady && state.exitGate.hamsyReady) {
+    state.roomCompleteTimer = 0.01;
+    emitParticles(
+      state,
+      state.exitGate.x + state.exitGate.w / 2,
+      state.exitGate.y + 20,
+      24,
+      "#ffd452",
+      140,
+      -120,
+    );
+  }
+
+  return state;
+}

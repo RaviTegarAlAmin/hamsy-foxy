@@ -1,0 +1,27 @@
+{
+  "name": "hamsy-foxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimalistic PEV LangGraph.js orchestrator + 2-player 2D platformer hosted on Cloudflare Workers",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "agent": "tsx agent/run.ts",
+    "agent:status": "tsx agent/run.ts status",
+    "agent:stop": "tsx agent/run.ts stop",
+    "agent:clear-stop": "tsx agent/run.ts clear-stop",
+    "agent:reset-breaker": "tsx agent/run.ts reset-breaker"
+  },
+  "dependencies": {
+    "@langchain/core": "^0.3.42",
+    "@langchain/langgraph": "^0.2.58",
+    "@langchain/langgraph-checkpoint": "^0.0.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}
