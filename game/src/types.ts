@@ -14,6 +14,14 @@ export const HAMSY_ROLL_H = 16;
 
 export type CharacterId = "foxy" | "hamsy";
 
+export type StageKind = "standard" | "boss" | "miniboss";
+
+export interface BanterQueueItem {
+  speaker: "foxy" | "hamsy" | "corvus";
+  text: string;
+  duration?: number;
+}
+
 export interface Rect {
   x: number;
   y: number;
@@ -63,6 +71,8 @@ export interface FoxyState extends Rect {
   facing: 1 | -1;
   onGround: boolean;
   coyoteTimer: number;
+  jumpBufferTimer: number;
+  jumpRising: boolean;
   hearts: number;
   invulnTimer: number;
   animTime: number;
@@ -86,6 +96,8 @@ export interface HamsyState extends Rect {
   facing: 1 | -1;
   onGround: boolean;
   coyoteTimer: number;
+  jumpBufferTimer: number;
+  jumpRising: boolean;
   hearts: number;
   invulnTimer: number;
   animTime: number;
@@ -174,6 +186,8 @@ export interface CrowSentry {
   speed: number;
   dir: 1 | -1;
   visionRange: number;
+  /** Vertical downward sweep depth of the searchlight cone (default 130px) */
+  visionHeight?: number;
   distractedTimer: number;
 }
 
@@ -248,6 +262,8 @@ export interface PuzzleBlockSpec {
 export interface LevelDef {
   id: string;
   title: string;
+  themeId?: string;
+  stageKind?: StageKind;
   worldWidth: number;
   worldHeight: number;
   jetpackUnlocked: boolean;
@@ -268,12 +284,15 @@ export interface LevelDef {
   exitGate: Omit<ExitGate, "foxyReady" | "hamsyReady">;
   hints: SignHint[];
   banter: BanterLine[];
+  pluginProps?: Record<string, unknown>;
 }
 
 export interface GameState {
   levelIndex: number;
   levelId: string;
   levelTitle: string;
+  themeId?: string;
+  stageKind?: StageKind;
   worldWidth: number;
   worldHeight: number;
   camera: CameraState;
@@ -295,6 +314,7 @@ export interface GameState {
   decoy: ClockworkDecoy | null;
   exitGate: ExitGate;
   hints: SignHint[];
+  banter: BanterLine[];
   particles: Particle[];
   triggeredBanter: Record<string, boolean>;
   activeBanter: {
@@ -302,6 +322,9 @@ export interface GameState {
     text: string;
     timer: number;
   } | null;
+  banterQueue: BanterQueueItem[];
   roomCompleteTimer: number;
   actComplete: boolean;
+  isCustomLevel?: boolean;
+  pluginState?: Record<string, unknown>;
 }

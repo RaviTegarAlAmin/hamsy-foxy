@@ -17,6 +17,10 @@ import {
   type Sunseed,
 } from "../types.js";
 import {
+  getMechanicPluginByBlockKind,
+  type RoomChunkResult,
+} from "../props/plugin.js";
+import {
   DEFAULT_SAFETY_MARGIN,
   checkRhythmConstraints,
   computeFoxyEnvelope,
@@ -41,6 +45,7 @@ const HIGH_STRESS_BLOCKS: ReadonlySet<PuzzleBlockKind> = new Set([
   "bird_rope_chasm",
   "acorn_jetpack_vault",
   "dash_plate_bridge",
+  "vertical_descent_shaft",
 ]);
 
 /**
@@ -88,41 +93,73 @@ interface BuilderContext {
   puzzleFlow: PuzzleBlockSpec[];
 }
 
-function addGround(ctx: BuilderContext, x: number, w: number): void {
+function addGround(
+  ctx: BuilderContext,
+  x: number,
+  w: number,
+  y = GROUND_Y,
+  h = GROUND_H,
+): void {
   if (w <= 0) return;
   ctx.platforms.push({
     x,
-    y: GROUND_Y,
+    y,
     w,
-    h: GROUND_H,
+    h,
     kind: "mossy",
   });
 }
 
 /**
- * Merges horizontally flush mossy ground slabs at GROUND_Y into continuous clean floors.
+ * Adds a ceiling-anchored stone archway lintel flush to `gateTopY`.
+ * Height is stretched automatically after vertical shift normalization.
+ */
+function addArchwayLintel(
+  ctx: BuilderContext,
+  x: number,
+  w: number,
+  gateTopY: number,
+): void {
+  ctx.platforms.push({
+    x,
+    y: 20,
+    w,
+    h: gateTopY - 20,
+    kind: "stone",
+  });
+}
+
+/**
+ * Merges horizontally flush mossy floor slabs sharing the same (y, h) into continuous clean floors.
  */
 function mergeContiguousGround(platforms: Platform[]): Platform[] {
-  const grounds: Platform[] = [];
+  const groundsByKey = new Map<string, Platform[]>();
   const others: Platform[] = [];
 
   for (const p of platforms) {
-    if (p.kind === "mossy" && p.y === GROUND_Y && p.h === GROUND_H) {
-      grounds.push({ ...p });
+    if (p.kind === "mossy" && p.h >= 40) {
+      const key = `${p.y}|${p.h}`;
+      const list = groundsByKey.get(key);
+      if (list) list.push({ ...p });
+      else groundsByKey.set(key, [{ ...p }]);
     } else {
       others.push(p);
     }
   }
 
-  grounds.sort((a, b) => a.x - b.x);
   const merged: Platform[] = [];
-  for (const g of grounds) {
-    const prev = merged[merged.length - 1];
-    if (prev && g.x <= prev.x + prev.w) {
-      prev.w = Math.max(prev.x + prev.w, g.x + g.w) - prev.x;
-    } else {
-      merged.push(g);
+  for (const group of groundsByKey.values()) {
+    group.sort((a, b) => a.x - b.x);
+    const localMerged: Platform[] = [];
+    for (const g of group) {
+      const prev = localMerged[localMerged.length - 1];
+      if (prev && g.x <= prev.x + prev.w) {
+        prev.w = Math.max(prev.x + prev.w, g.x + g.w) - prev.x;
+      } else {
+        localMerged.push(g);
+      }
     }
+    merged.push(...localMerged);
   }
 
   return [...others, ...merged];
@@ -138,7 +175,8 @@ function compileWheelBridge(
   ctx: BuilderContext,
   index: number,
   x0: number,
-): number {
+  entryY: number,
+): RoomChunkResult {
   const prefix = `${ctx.spec.id}-b${index + 1}`;
   // Step rise strictly > Hamsy max jump (~59px) and <= Foxy safeJumpHeight (~69px)
   const maxStepRise = Math.min(68, Math.floor(ctx.foxyEnv.safeJumpHeight));
@@ -157,13 +195,13 @@ function compileWheelBridge(
   const stepW = 72;
 
   const step1X = x0 + 48;
-  const step1Y = GROUND_Y - stepRise;
+  const step1Y = entryY - stepRise;
   const step2X = step1X + stepW + stepGap;
-  const step2Y = GROUND_Y - stepRise * 2;
+  const step2Y = entryY - stepRise * 2;
   const parapetX = step2X + stepW + stepGap;
   const parapetW = 148;
-  const parapetY = GROUND_Y - stepRise * 3;
-  const parapetH = GROUND_Y - TUNNEL_CLEARANCE - parapetY;
+  const parapetY = entryY - stepRise * 3;
+  const parapetH = entryY - TUNNEL_CLEARANCE - parapetY;
 
   const bridgeX = parapetX + parapetW;
   const bridgeW = randInt(ctx.rng, 224, 248);
@@ -172,7 +210,7 @@ function compileWheelBridge(
   const endX = rightParapetX + rightParapetW + 24;
 
   // Alcove ceiling sits 70px above ground (<= 74px exit tunnel roof) and leaves >= 86px below the bridge
-  const alcoveInteriorTop = GROUND_Y - 70;
+  const alcoveInteriorTop = entryY - 70;
   const ceilingH = 18;
   const ceilingY = alcoveInteriorTop - ceilingH;
   const returnStepY = ceilingY - 66;
@@ -182,7 +220,7 @@ function compileWheelBridge(
   const shutterId = `${prefix}-shutter`;
   const upperLockId = `${prefix}-upper-lock`;
 
-  addGround(ctx, x0, endX - x0);
+  addGround(ctx, x0, endX - x0, entryY);
 
   // Two staggered timber steps (zero overlap, >= 56px headroom under both)
   ctx.platforms.push(
@@ -199,28 +237,22 @@ function compileWheelBridge(
       x: rightParapetX - 50,
       y: alcoveInteriorTop,
       w: 50,
-      h: GROUND_Y - TUNNEL_CLEARANCE - alcoveInteriorTop,
+      h: entryY - TUNNEL_CLEARANCE - alcoveInteriorTop,
       kind: "tunnel_roof",
     },
-    // Right upper blocker wall between bridge end and alcove ceiling
+    // Right upper blocker wall flush down to alcoveInteriorTop (zero 18px gap above tunnel_roof!)
     {
       x: rightParapetX - 16,
       y: parapetY + 18,
       w: 16,
-      h: ceilingY - (parapetY + 18),
+      h: alcoveInteriorTop - (parapetY + 18),
       kind: "stone",
     },
     // Upper right landing parapet
     { x: rightParapetX, y: parapetY, w: rightParapetW, h: 20, kind: "mossy" },
-    // Stone archway lintel above upper gate so Foxy cannot bypass via dash-jump
-    {
-      x: rightParapetX + 8,
-      y: 20,
-      w: 16,
-      h: parapetY - 72 - 20,
-      kind: "stone",
-    },
   );
+  // Stone archway lintel above upper gate so Foxy cannot bypass via dash-jump
+  addArchwayLintel(ctx, rightParapetX + 8, 16, parapetY - 72);
 
   ctx.gearBridges.push({
     id: bridgeId,
@@ -238,7 +270,7 @@ function compileWheelBridge(
       x: rightParapetX,
       y: alcoveInteriorTop,
       w: 16,
-      h: GROUND_Y - alcoveInteriorTop,
+      h: entryY - alcoveInteriorTop,
       controlledBy: [valveId],
     },
     {
@@ -254,7 +286,7 @@ function compileWheelBridge(
   ctx.valves.push({
     id: valveId,
     x: bridgeX + Math.round((bridgeW - 50) / 2),
-    y: GROUND_Y,
+    y: entryY,
     kind: "valve",
     label: `BRIDGE ${index + 1}`,
   });
@@ -287,7 +319,7 @@ function compileWheelBridge(
     softlockGuard: "Sealed alcove ceiling prevents Foxy falling inside; >= 56px headroom on every standing plane",
   });
 
-  return endX;
+  return { endX, exitY: entryY };
 }
 
 /**
@@ -299,7 +331,8 @@ function compileDashPlateBridge(
   ctx: BuilderContext,
   index: number,
   x0: number,
-): number {
+  entryY: number,
+): RoomChunkResult {
   const prefix = `${ctx.spec.id}-b${index + 1}`;
   const minChasm = Math.ceil(ctx.foxyEnv.maxJumpDistance + 16);
   const rawMaxChasm = Math.floor(
@@ -324,14 +357,14 @@ function compileDashPlateBridge(
   const plateId = `${prefix}-plate-foxy`;
   const latchId = `${prefix}-latch`;
 
-  addGround(ctx, x0, approachW);
-  addGround(ctx, gapEnd, landingW);
+  addGround(ctx, x0, approachW, entryY);
+  addGround(ctx, gapEnd, landingW, entryY);
 
   // 26px riveted Latch Vent (62px roof easily jumped over by Foxy, open sky over lever = 0 head-bonk)
   const ventX = gapEnd + 156;
   const ventW = 70;
-  const ventRoofY = GROUND_Y - 62;
-  const ventRoofH = GROUND_Y - TUNNEL_CLEARANCE - ventRoofY;
+  const ventRoofY = entryY - 62;
+  const ventRoofH = entryY - TUNNEL_CLEARANCE - ventRoofY;
   ctx.platforms.push({
     x: ventX,
     y: ventRoofY,
@@ -343,7 +376,7 @@ function compileDashPlateBridge(
   ctx.gearBridges.push({
     id: bridgeId,
     x: gapStart,
-    y: GROUND_Y,
+    y: entryY,
     w: chasmW,
     h: 18,
     controlledBy: [plateId, latchId],
@@ -353,7 +386,7 @@ function compileDashPlateBridge(
   ctx.plates.push({
     id: plateId,
     x: gapEnd + 54,
-    y: GROUND_Y - 8,
+    y: entryY - 8,
     w: 48,
     h: 8,
     weightRule: "foxy",
@@ -362,7 +395,7 @@ function compileDashPlateBridge(
   ctx.valves.push({
     id: latchId,
     x: ventX + ventW + 48,
-    y: GROUND_Y,
+    y: entryY,
     kind: "lever",
     label: `LOCK BRIDGE ${index + 1}`,
   });
@@ -370,19 +403,19 @@ function compileDashPlateBridge(
   ctx.hazards.push({
     id: `${prefix}-thorns`,
     x: gapStart + 4,
-    y: HAZARD_Y,
+    y: entryY + 70,
     w: chasmW - 8,
     h: HAZARD_H,
     kind: "thorns",
   });
 
   ctx.sunseeds.push(
-    { id: `${prefix}-s1`, x: gapStart + Math.round(chasmW / 2), y: GROUND_Y - 62 },
+    { id: `${prefix}-s1`, x: gapStart + Math.round(chasmW / 2), y: entryY - 62 },
   );
 
   ctx.hints.push({
     x: gapStart + Math.round(chasmW / 2),
-    y: GROUND_Y - 108,
+    y: entryY - 108,
     text: `FOXY: [Shift] Shadow Dash ${chasmW}px chasm -> P1 Plate!`,
   });
 
@@ -403,7 +436,7 @@ function compileDashPlateBridge(
     softlockGuard: "Flat recovery pad & checkpoint precede chasm; 62px vent roof is comfortably below Foxy's safe jump",
   });
 
-  return endX;
+  return { endX, exitY: entryY };
 }
 
 /**
@@ -415,7 +448,8 @@ function compileFoxTossVent(
   ctx: BuilderContext,
   index: number,
   x0: number,
-): number {
+  entryY: number,
+): RoomChunkResult {
   const prefix = `${ctx.spec.id}-b${index + 1}`;
   const minRise = Math.max(130, Math.ceil(ctx.foxyEnv.maxJumpHeight + 36));
   const maxRise = Math.min(
@@ -428,7 +462,7 @@ function compileFoxTossVent(
       ? randInt(ctx.rng, minRise, Math.min(safeHigh, minRise + 5))
       : randInt(ctx.rng, minRise, safeHigh);
 
-  const shelfY = GROUND_Y - shelfRise;
+  const shelfY = entryY - shelfRise;
   const shelfX = x0 + 112;
   const shelfW = 196;
   const ventX = shelfX + 48;
@@ -445,27 +479,21 @@ function compileFoxTossVent(
   const leverId = `${prefix}-lever`;
   const gateId = `${prefix}-gate`;
 
-  addGround(ctx, x0, endX - x0);
+  addGround(ctx, x0, endX - x0, entryY);
 
   ctx.platforms.push(
     // High Fox-Toss shelf
     { x: shelfX, y: shelfY, w: shelfW, h: 20, kind: "mossy" },
     // 26px Hamsy vent atop the high shelf
     { x: ventX, y: ventY, w: ventW, h: ventH, kind: "tunnel_roof" },
-    // Stone archway lintel above Brass Gate so nobody can jump over it
-    {
-      x: gateX,
-      y: 20,
-      w: gateW,
-      h: GROUND_Y - gateH - 20,
-      kind: "stone",
-    },
   );
+  // Stone archway lintel above Brass Gate so nobody can jump over it
+  addArchwayLintel(ctx, gateX, gateW, entryY - gateH);
 
   ctx.brassGates.push({
     id: gateId,
     x: gateX,
-    y: GROUND_Y - gateH,
+    y: entryY - gateH,
     w: gateW,
     h: gateH,
     controlledBy: [leverId],
@@ -508,7 +536,7 @@ function compileFoxTossVent(
     softlockGuard: "Open flat courtyard below shelf; stone lintel prevents gate bypass; Hamsy drops cleanly off shelf",
   });
 
-  return endX;
+  return { endX, exitY: entryY };
 }
 
 /**
@@ -520,7 +548,8 @@ function compileBirdRopeChasm(
   ctx: BuilderContext,
   index: number,
   x0: number,
-): number {
+  entryY: number,
+): RoomChunkResult {
   const prefix = `${ctx.spec.id}-b${index + 1}`;
   const minWideChasm = Math.ceil((ctx.foxyEnv.maxDashDistance ?? 263) + 46);
   const chasmW =
@@ -539,14 +568,14 @@ function compileBirdRopeChasm(
   const plateId = `${prefix}-plate-foxy`;
   const bridgeId = `${prefix}-bridge`;
 
-  addGround(ctx, x0, leftDeckW);
-  addGround(ctx, gapEnd, rightDeckW);
+  addGround(ctx, x0, leftDeckW, entryY);
+  addGround(ctx, gapEnd, rightDeckW, entryY);
 
   // Small 26px riveted vent before the Bird-Wake Hamster Wheel (62px high -> Foxy hops cleanly over)
   const ventX = x0 + 44;
   const ventW = 66;
-  const ventY = GROUND_Y - 62;
-  const ventH = GROUND_Y - TUNNEL_CLEARANCE - ventY;
+  const ventY = entryY - 62;
+  const ventH = entryY - TUNNEL_CLEARANCE - ventY;
   ctx.platforms.push({
     x: ventX,
     y: ventY,
@@ -558,7 +587,7 @@ function compileBirdRopeChasm(
   ctx.valves.push({
     id: wakeWheelId,
     x: ventX + ventW + 52,
-    y: GROUND_Y,
+    y: entryY,
     kind: "valve",
     label: `WAKE BIRD ${index + 1}`,
   });
@@ -570,7 +599,7 @@ function compileBirdRopeChasm(
     Math.min(232, Math.round(chasmW * 0.68)),
   );
   const birdX = gapStart + Math.round(chasmW / 2);
-  const birdY = GROUND_Y - anchorLift;
+  const birdY = entryY - anchorLift;
 
   ctx.birdRopes.push({
     id: ropeId,
@@ -583,7 +612,7 @@ function compileBirdRopeChasm(
   ctx.gearBridges.push({
     id: bridgeId,
     x: gapStart,
-    y: GROUND_Y,
+    y: entryY,
     w: chasmW,
     h: 18,
     controlledBy: [plateId],
@@ -593,7 +622,7 @@ function compileBirdRopeChasm(
   ctx.plates.push({
     id: plateId,
     x: gapEnd + 54,
-    y: GROUND_Y - 8,
+    y: entryY - 8,
     w: 48,
     h: 8,
     weightRule: "foxy",
@@ -602,7 +631,7 @@ function compileBirdRopeChasm(
   ctx.hazards.push({
     id: `${prefix}-gears`,
     x: gapStart + 4,
-    y: HAZARD_Y,
+    y: entryY + 70,
     w: chasmW - 8,
     h: HAZARD_H,
     kind: "gears",
@@ -611,7 +640,7 @@ function compileBirdRopeChasm(
   ctx.sunseeds.push({
     id: `${prefix}-s1`,
     x: birdX,
-    y: GROUND_Y - 72,
+    y: entryY - 72,
   });
 
   ctx.hints.push({
@@ -634,10 +663,10 @@ function compileBirdRopeChasm(
     foxyExclusiveRole: `Cast rope onto awakened Bird Anchor [E], pump pendulum across ${chasmW}px un-dashable chasm, hold P1 Plate`,
     hamsyExclusiveRole: "Roll 26px vent & run Hamster Wheel to wake Bird Anchor, then cross flush Gear Bridge",
     exactSolution: "Hamsy runs Wake Wheel -> Foxy swings Bird Anchor across chasm & holds P1 Plate -> Hamsy crosses flush bridge",
-    softlockGuard: "Chasm respawn returns to preceding checkpoint; bridge sits flush at GROUND_Y with zero lip",
+    softlockGuard: "Chasm respawn returns to preceding checkpoint; bridge sits flush at floor Y with zero lip",
   });
 
-  return endX;
+  return { endX, exitY: entryY };
 }
 
 /**
@@ -650,7 +679,8 @@ function compileAcornJetpackVault(
   ctx: BuilderContext,
   index: number,
   x0: number,
-): number {
+  entryY: number,
+): RoomChunkResult {
   const prefix = `${ctx.spec.id}-b${index + 1}`;
   const minVaultRise = Math.max(126, Math.ceil(ctx.foxyEnv.maxJumpHeight + 36));
   const maxVaultRise = Math.min(
@@ -665,13 +695,13 @@ function compileAcornJetpackVault(
 
   const tunnelX = x0 + 44;
   const tunnelW = 132;
-  const tunnelY = GROUND_Y - 62;
-  const tunnelH = GROUND_Y - TUNNEL_CLEARANCE - tunnelY;
+  const tunnelY = entryY - 62;
+  const tunnelH = entryY - TUNNEL_CLEARANCE - tunnelY;
 
   // Wide head-bonk-free vertical launch chute (>= 72px clear sky)
   const chuteW = randInt(ctx.rng, 88 + Math.min(ctx.attempt, 3) * 4, 106);
   const vaultX = tunnelX + tunnelW + chuteW;
-  const vaultY = GROUND_Y - vaultRise;
+  const vaultY = entryY - vaultRise;
   const vaultW = 180;
 
   const gateX = vaultX + vaultW + 36;
@@ -683,27 +713,21 @@ function compileAcornJetpackVault(
   const leverId = `${prefix}-vault-lever`;
   const gateId = `${prefix}-vault-gate`;
 
-  addGround(ctx, x0, endX - x0);
+  addGround(ctx, x0, endX - x0, entryY);
 
   ctx.platforms.push(
     // 26px Hamsy tunnel sheltering the Fuel Acorn Nut (62px high -> Foxy hops cleanly over)
     { x: tunnelX, y: tunnelY, w: tunnelW, h: tunnelH, kind: "tunnel_roof" },
     // High Vault Ledge offset cleanly right of the vertical launch chute
     { x: vaultX, y: vaultY, w: vaultW, h: 20, kind: "timber" },
-    // Stone archway lintel above Brass Gate so nobody can jump/fly over it
-    {
-      x: gateX,
-      y: 20,
-      w: gateW,
-      h: GROUND_Y - gateH - 20,
-      kind: "stone",
-    },
   );
+  // Stone archway lintel above Brass Gate so nobody can jump/fly over it
+  addArchwayLintel(ctx, gateX, gateW, entryY - gateH);
 
   ctx.fuelNuts.push({
     id: nutId,
     x: tunnelX + Math.round(tunnelW / 2),
-    y: GROUND_Y - 14,
+    y: entryY - 14,
   });
 
   ctx.valves.push({
@@ -717,7 +741,7 @@ function compileAcornJetpackVault(
   ctx.brassGates.push({
     id: gateId,
     x: gateX,
-    y: GROUND_Y - gateH,
+    y: entryY - gateH,
     w: gateW,
     h: gateH,
     controlledBy: [leverId],
@@ -750,7 +774,262 @@ function compileAcornJetpackVault(
     softlockGuard: `Unobstructed ${chuteW}px sky chute guarantees zero head-bonk; Fuel Nut regrows automatically if burned early`,
   });
 
-  return endX;
+  return { endX, exitY: entryY };
+}
+
+/**
+ * Block 6: `vertical_clocktower_shaft`
+ * Port-connected ascending room chunk (`entryY -> exitY = entryY - 132`):
+ * Three non-overlapping 44px climb risers (comfortable for BOTH Hamsy & Foxy with open sky)
+ * leading to an elevated Clocktower Terrace with a 26px Hamsy vent + Lever unlocking the terrace gate.
+ */
+function compileVerticalClocktowerShaft(
+  ctx: BuilderContext,
+  index: number,
+  x0: number,
+  entryY: number,
+): RoomChunkResult {
+  const prefix = `${ctx.spec.id}-b${index + 1}`;
+  const stepRise = 44;
+  const exitY = entryY - stepRise * 3; // 132px upward elevation gain!
+  const stepW = 72;
+  const stepGap = 12;
+
+  const entryDeckW = 70;
+  const s1X = x0 + entryDeckW + 8;
+  const s1Y = entryY - stepRise;
+  const s2X = s1X + stepW + stepGap;
+  const s2Y = entryY - stepRise * 2;
+  const terraceX = s2X + stepW + stepGap;
+  const terraceW = 290;
+
+  const ventX = terraceX + 46;
+  const ventW = 66;
+  const ventY = exitY - 62;
+  const ventH = exitY - TUNNEL_CLEARANCE - ventY;
+  const leverX = ventX + ventW + 44;
+  const gateX = terraceX + terraceW - 56;
+  const gateW = 18;
+  const gateH = 72;
+  const endX = terraceX + terraceW;
+
+  const leverId = `${prefix}-shaft-lever`;
+  const gateId = `${prefix}-shaft-gate`;
+
+  addGround(ctx, x0, entryDeckW + 16, entryY);
+  // Solid lower retaining floor under the staircase so neither player falls out of bounds
+  addGround(ctx, x0 + entryDeckW + 16, terraceX - (x0 + entryDeckW + 16), entryY);
+  // Elevated Clocktower Terrace at exitY (port-connected!)
+  addGround(ctx, terraceX, terraceW, exitY, Math.max(GROUND_H, entryY - exitY + GROUND_H));
+
+  ctx.platforms.push(
+    { x: s1X, y: s1Y, w: stepW, h: 12, kind: "timber" },
+    { x: s2X, y: s2Y, w: stepW, h: 12, kind: "timber" },
+    { x: ventX, y: ventY, w: ventW, h: ventH, kind: "tunnel_roof" },
+  );
+  addArchwayLintel(ctx, gateX, gateW, exitY - gateH);
+
+  ctx.valves.push({
+    id: leverId,
+    x: leverX,
+    y: exitY,
+    kind: "lever",
+    label: `TOWER GATE ${index + 1}`,
+  });
+
+  ctx.brassGates.push({
+    id: gateId,
+    x: gateX,
+    y: exitY - gateH,
+    w: gateW,
+    h: gateH,
+    controlledBy: [leverId],
+  });
+
+  ctx.sunseeds.push({
+    id: `${prefix}-s1`,
+    x: s2X + Math.round(stepW / 2),
+    y: s2Y - 24,
+  });
+
+  ctx.hints.push({
+    x: s2X + Math.round(stepW / 2),
+    y: s2Y - 56,
+    text: "CLOCKTOWER ASCENT -> Climb steps · HAMSY: 26px Vent -> Gate!",
+  });
+
+  ctx.puzzleFlow.push({
+    id: prefix,
+    name: `Vertical Clocktower Shaft (+${entryY - exitY}px Elevation)`,
+    zoneX: [x0, endX],
+    foxyExclusiveRole: "Climb clocktower steps & hop 62px vent roof to regroup at Terrace Gate",
+    hamsyExclusiveRole: "Ascend clocktower steps, roll 26px vent & wrench Tower Lever to open Terrace Gate",
+    exactSolution: "Both ascend 3x44px clocktower steps -> Hamsy rolls 26px vent & opens Terrace Gate -> exit at elevated port",
+    softlockGuard: "Staggered non-overlapping risers guarantee open sky above every floor; solid floor beneath prevents pit softlocks",
+  });
+
+  return { endX, exitY };
+}
+
+/**
+ * Block 7: `vertical_descent_shaft`
+ * Port-connected descending switchback room chunk (`entryY -> exitY = entryY + 132`):
+ * Upper Shadow-Dash-only chasm + Foxy-only P1 Plate extending the upper Gear Bridge,
+ * dropping onto a safe intermediate switchback shelf (`+66px`) and lower descent court (`+132px`)
+ * with a 26px Hamsy riveted tunnel + Descent Lever opening a lintel-sealed Brass Gate.
+ */
+function compileVerticalDescentShaft(
+  ctx: BuilderContext,
+  index: number,
+  x0: number,
+  entryY: number,
+): RoomChunkResult {
+  const prefix = `${ctx.spec.id}-b${index + 1}`;
+  const tierDrop = 66;
+  const midY = entryY + tierDrop;
+  const exitY = entryY + tierDrop * 2; // +132px downward elevation drop
+
+  const minChasm = Math.ceil(ctx.foxyEnv.maxJumpDistance + 16);
+  const rawMaxChasm = Math.floor(
+    ctx.foxyEnv.safeDashDistance ?? ctx.foxyEnv.maxJumpDistance + 28,
+  );
+  const maxChasm = Math.max(minChasm + 2, rawMaxChasm);
+  const upperPick =
+    ctx.attempt > 0
+      ? Math.max(minChasm, Math.min(maxChasm, minChasm + 6))
+      : maxChasm;
+  const chasmW = randInt(ctx.rng, minChasm, upperPick);
+
+  const approachW = 96;
+  const gapStart = x0 + approachW;
+  const gapEnd = gapStart + chasmW;
+
+  const upperDeckW = 260;
+  const midX = gapEnd + 120;
+  const midW = 220;
+  const exitDeckStart = gapEnd + 18;
+  const stepW = 38;
+  const stepY = exitY - 44;
+  const ventX = gapEnd + 380;
+  const ventW = 70;
+  const ventY = exitY - 62;
+  const ventH = exitY - TUNNEL_CLEARANCE - ventY;
+  const leverX = ventX + ventW + 46;
+  const gateX = leverX + 60;
+  const gateW = 18;
+  const gateH = 72;
+  const endX = gateX + gateW + 48;
+
+  const bridgeId = `${prefix}-bridge`;
+  const plateId = `${prefix}-plate-foxy`;
+  const latchId = `${prefix}-descent-lever`;
+  const gateId = `${prefix}-descent-gate`;
+
+  // Solid upper approach cliff down to exitY + GROUND_H
+  addGround(ctx, x0, approachW, entryY, tierDrop * 2 + GROUND_H);
+  // Lower exit courtyard floor from the switchback return step right to endX
+  addGround(ctx, exitDeckStart + stepW, endX - (exitDeckStart + stepW), exitY, GROUND_H);
+
+  ctx.platforms.push(
+    // Solid right retaining wall under top-right landing deck (prevents pit entry from lower court)
+    {
+      x: gapEnd,
+      y: entryY + 10,
+      w: 18,
+      h: tierDrop * 2 + GROUND_H - 10,
+      kind: "stone",
+    },
+    // 44px switchback return step at base of retaining wall (zero softlock + clean pit wall height)
+    {
+      x: exitDeckStart,
+      y: stepY,
+      w: stepW,
+      h: 44 + GROUND_H,
+      kind: "mossy",
+    },
+    // Top-right landing terrace (10px thick -> 56px clean headroom to midY below)
+    { x: gapEnd, y: entryY, w: upperDeckW, h: 10, kind: "mossy" },
+    // Middle switchback shelf (+66px drop, 10px thick -> 56px clean headroom to exitY below)
+    { x: midX, y: midY, w: midW, h: 10, kind: "timber" },
+    // 26px riveted tunnel on lower exit court (62px roof -> Foxy hops cleanly over)
+    { x: ventX, y: ventY, w: ventW, h: ventH, kind: "tunnel_roof" },
+  );
+  addArchwayLintel(ctx, gateX, gateW, exitY - gateH);
+
+  ctx.gearBridges.push({
+    id: bridgeId,
+    x: gapStart,
+    y: entryY,
+    w: chasmW,
+    h: 18,
+    controlledBy: [plateId, latchId],
+    defaultExtended: false,
+  });
+
+  ctx.plates.push({
+    id: plateId,
+    x: gapEnd + 54,
+    y: entryY - 8,
+    w: 48,
+    h: 8,
+    weightRule: "foxy",
+  });
+
+  ctx.valves.push({
+    id: latchId,
+    x: leverX,
+    y: exitY,
+    kind: "lever",
+    label: `DESCENT GATE ${index + 1}`,
+  });
+
+  ctx.brassGates.push({
+    id: gateId,
+    x: gateX,
+    y: exitY - gateH,
+    w: gateW,
+    h: gateH,
+    controlledBy: [latchId],
+  });
+
+  ctx.hazards.push({
+    id: `${prefix}-thorns`,
+    x: gapStart + 4,
+    y: entryY + 70,
+    w: chasmW - 8,
+    h: HAZARD_H,
+    kind: "thorns",
+  });
+
+  ctx.sunseeds.push(
+    { id: `${prefix}-s1`, x: gapStart + Math.round(chasmW / 2), y: entryY - 62 },
+    { id: `${prefix}-s2`, x: midX + 44, y: midY - 24 },
+  );
+
+  ctx.hints.push({
+    x: gapStart + Math.round(chasmW / 2),
+    y: entryY - 108,
+    text: `DESCENT SHAFT -> FOXY: Dash ${chasmW}px & P1 Plate -> Switchback -> HAMSY: 26px Vent!`,
+  });
+
+  ctx.banter.push({
+    id: `${prefix}-banter`,
+    speaker: "foxy",
+    text: "Switchback drop ahead—I'll Shadow Dash the upper gap while you take the lower vent!",
+    triggerX: x0 + 24,
+  });
+
+  ctx.puzzleFlow.push({
+    id: prefix,
+    name: `Vertical Switchback Descent (+${exitY - entryY}px Drop)`,
+    zoneX: [x0, endX],
+    foxyExclusiveRole: `Shadow Dash across ${chasmW}px upper chasm, hold P1 Plate, then descend switchback to the lower Brass Gate`,
+    hamsyExclusiveRole: "Cross upper Gear Bridge, descend switchback tiers, roll 26px riveted tunnel & flip Descent Lever",
+    exactSolution: "Foxy Shadow Dashes & holds P1 Plate -> Hamsy crosses -> both descend switchback -> Hamsy rolls 26px tunnel & opens Brass Gate",
+    softlockGuard: "Wide switchback landing shelves and solid lower courtyard prevent pit traps; thorns respawn cleanly at preceding checkpoint",
+  });
+
+  return { endX, exitY };
 }
 
 /**
@@ -789,58 +1068,123 @@ export function buildProceduralCoopLevel(
     puzzleFlow: [],
   };
 
-  // Starting spawn plaza (x = 20..180)
+  // Starting spawn plaza (x = 20..180) at initial port elevation GROUND_Y
   const startEnd = 180;
-  addGround(ctx, 20, startEnd - 20);
   let cursorX = startEnd;
+  let cursorY = GROUND_Y;
+  addGround(ctx, 20, startEnd - 20, cursorY);
 
   const blocks = spec.blocks.length > 0 ? spec.blocks : (["wheel_bridge"] as PuzzleBlockKind[]);
 
   for (let i = 0; i < blocks.length; i += 1) {
     const kind = blocks[i];
-    if (kind === "wheel_bridge") {
-      cursorX = compileWheelBridge(ctx, i, cursorX);
+    const plugin = getMechanicPluginByBlockKind(kind);
+    let chunk: RoomChunkResult;
+    if (plugin?.compilePcgBlock) {
+      chunk = plugin.compilePcgBlock({
+        ...ctx,
+        index: i,
+        x0: cursorX,
+        entryY: cursorY,
+        addGround: (x, w, y = cursorY) => addGround(ctx, x, w, y),
+      });
+    } else if (kind === "wheel_bridge") {
+      chunk = compileWheelBridge(ctx, i, cursorX, cursorY);
     } else if (kind === "dash_plate_bridge") {
-      cursorX = compileDashPlateBridge(ctx, i, cursorX);
+      chunk = compileDashPlateBridge(ctx, i, cursorX, cursorY);
     } else if (kind === "fox_toss_vent") {
-      cursorX = compileFoxTossVent(ctx, i, cursorX);
+      chunk = compileFoxTossVent(ctx, i, cursorX, cursorY);
     } else if (kind === "bird_rope_chasm") {
-      cursorX = compileBirdRopeChasm(ctx, i, cursorX);
+      chunk = compileBirdRopeChasm(ctx, i, cursorX, cursorY);
+    } else if (kind === "vertical_clocktower_shaft") {
+      chunk = compileVerticalClocktowerShaft(ctx, i, cursorX, cursorY);
+    } else if (kind === "vertical_descent_shaft") {
+      chunk = compileVerticalDescentShaft(ctx, i, cursorX, cursorY);
     } else {
-      cursorX = compileAcornJetpackVault(ctx, i, cursorX);
+      chunk = compileAcornJetpackVault(ctx, i, cursorX, cursorY);
     }
 
-    // Insert a flat recovery pad (>= 144px) + checkpoint between blocks (and always between high-stress blocks)
+    cursorX = chunk.endX;
+    cursorY = chunk.exitY;
+
+    // Insert a flat recovery pad (>= 144px) + checkpoint at current port elevation `cursorY`
     if (i + 1 < blocks.length) {
       const nextKind = blocks[i + 1];
       const bothHighStress =
         HIGH_STRESS_BLOCKS.has(kind) && HIGH_STRESS_BLOCKS.has(nextKind);
       const padW = bothHighStress ? 180 : 148;
-      addGround(ctx, cursorX, padW);
+      addGround(ctx, cursorX, padW, cursorY);
       ctx.checkpoints.push({
         id: `${spec.id}-cp-${i + 1}`,
         x: cursorX + Math.round(padW / 2),
-        y: GROUND_Y,
+        y: cursorY,
       });
       cursorX += padW;
     }
   }
 
-  // Exit courtyard (x = cursorX .. cursorX + 220) + 20px right boundary wall
+  // Exit courtyard (x = cursorX .. cursorX + 220) at final port elevation `cursorY`
   const exitCourtyardW = 220;
-  addGround(ctx, cursorX, exitCourtyardW);
+  addGround(ctx, cursorX, exitCourtyardW, cursorY);
   const exitGate = {
     x: cursorX + 104,
-    y: GROUND_Y - 68,
+    y: cursorY - 68,
     w: 56,
     h: 68,
   };
   const worldWidth = cursorX + exitCourtyardW + 20;
 
+  // Normalize vertical coordinates when ascending chunks climb near the top ceiling
+  let minContentY = Math.min(GROUND_Y - FOXY_H - 4, exitGate.y);
+  let maxContentY = Math.max(GROUND_Y + GROUND_H, cursorY + GROUND_H, exitGate.y + exitGate.h);
+  for (const p of ctx.platforms) {
+    if (p.y === 20 && p.w <= 20) continue; // top-anchored archway lintels stretch automatically
+    minContentY = Math.min(minContentY, p.y);
+    maxContentY = Math.max(maxContentY, p.y + p.h);
+  }
+  for (const g of ctx.brassGates) {
+    minContentY = Math.min(minContentY, g.y);
+    maxContentY = Math.max(maxContentY, g.y + g.h);
+  }
+  for (const v of ctx.valves) minContentY = Math.min(minContentY, v.y - 48);
+  for (const pl of ctx.plates) minContentY = Math.min(minContentY, pl.y - FOXY_H);
+  for (const n of ctx.fuelNuts) minContentY = Math.min(minContentY, n.y - 24);
+  for (const s of ctx.sunseeds) minContentY = Math.min(minContentY, s.y - 16);
+  for (const cp of ctx.checkpoints) minContentY = Math.min(minContentY, cp.y - 68);
+  for (const r of ctx.birdRopes) minContentY = Math.min(minContentY, r.y - 36);
+  for (const h of ctx.hazards) maxContentY = Math.max(maxContentY, h.y + h.h);
+
+  const shiftY = minContentY < 96 ? Math.ceil(96 - minContentY) : 0;
+  if (shiftY > 0) {
+    for (const p of ctx.platforms) {
+      if (p.y === 20 && p.w <= 20) {
+        p.h += shiftY;
+      } else {
+        p.y += shiftY;
+      }
+    }
+    for (const b of ctx.gearBridges) b.y += shiftY;
+    for (const g of ctx.brassGates) g.y += shiftY;
+    for (const v of ctx.valves) v.y += shiftY;
+    for (const pl of ctx.plates) pl.y += shiftY;
+    for (const r of ctx.birdRopes) r.y += shiftY;
+    for (const h of ctx.hazards) h.y += shiftY;
+    for (const s of ctx.sunseeds) s.y += shiftY;
+    for (const n of ctx.fuelNuts) n.y += shiftY;
+    for (const cp of ctx.checkpoints) cp.y += shiftY;
+    for (const hint of ctx.hints) hint.y += shiftY;
+    exitGate.y += shiftY;
+  }
+  for (const hint of ctx.hints) {
+    hint.y = Math.max(36, hint.y);
+  }
+
+  const worldHeight = Math.max(WORLD_HEIGHT, maxContentY + shiftY);
+
   // World enclosure walls & ceiling
   const boundaryPlatforms: Platform[] = [
-    { x: 0, y: 0, w: 20, h: WORLD_HEIGHT, kind: "stone" },
-    { x: worldWidth - 20, y: 0, w: 20, h: WORLD_HEIGHT, kind: "stone" },
+    { x: 0, y: 0, w: 20, h: worldHeight, kind: "stone" },
+    { x: worldWidth - 20, y: 0, w: 20, h: worldHeight, kind: "stone" },
     { x: 0, y: 0, w: worldWidth, h: 20, kind: "stone" },
   ];
 
@@ -853,11 +1197,11 @@ export function buildProceduralCoopLevel(
     id: spec.id,
     title: spec.title,
     worldWidth,
-    worldHeight: WORLD_HEIGHT,
+    worldHeight,
     jetpackUnlocked: blocks.includes("acorn_jetpack_vault"),
     puzzleFlow: ctx.puzzleFlow,
-    spawnFoxy: { x: 46, y: GROUND_Y - FOXY_H - 4 },
-    spawnHamsy: { x: 100, y: GROUND_Y - HAMSY_H - 4 },
+    spawnFoxy: { x: 46, y: GROUND_Y + shiftY - FOXY_H - 4 },
+    spawnHamsy: { x: 100, y: GROUND_Y + shiftY - HAMSY_H - 4 },
     platforms,
     gearBridges: ctx.gearBridges,
     brassGates: ctx.brassGates,

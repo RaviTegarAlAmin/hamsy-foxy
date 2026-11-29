@@ -7,6 +7,7 @@ import {
   type LevelDef,
   type Rect,
 } from "./types.js";
+import { getMechanicPlugins } from "./props/plugin.js";
 
 export interface LevelValidationReport {
   levelId: string;
@@ -189,8 +190,8 @@ export function validateLevelDesign(level: LevelDef): LevelValidationReport {
     const sealedCeiling = level.platforms.find(
       (p) =>
         p !== floor &&
-        p.x <= floor.x + 8 &&
-        p.x + p.w >= floor.x + floor.w - 8 &&
+        ((p.x <= floor.x + 8 && p.x + p.w >= floor.x + floor.w - 8) ||
+          (p.x <= v.x - 16 && p.x + p.w >= v.x + 16)) &&
         p.y + p.h < floor.y &&
         p.y + p.h >= floor.y - 120,
     );
@@ -207,6 +208,13 @@ export function validateLevelDesign(level: LevelDef): LevelValidationReport {
 
   if (level.worldWidth < 1200) {
     warnings.push(`Level "${level.id}" is shorter than multi-screen target (1200px+)`);
+  }
+
+  for (const plugin of getMechanicPlugins()) {
+    if (!plugin.validate) continue;
+    const res = plugin.validate(level);
+    errors.push(...res.errors);
+    warnings.push(...res.warnings);
   }
 
   return {

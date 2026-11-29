@@ -136,7 +136,10 @@ export type PuzzleBlockKind =
   | "dash_plate_bridge"
   | "fox_toss_vent"
   | "bird_rope_chasm"
-  | "acorn_jetpack_vault";
+  | "acorn_jetpack_vault"
+  | "vertical_clocktower_shaft"
+  | "vertical_descent_shaft"
+  | (string & {});
 
 export interface LevelConstraintSpec {
   id: string;

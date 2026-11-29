@@ -42,6 +42,7 @@ export function mergePlayerInput(a: PlayerInput, b: PlayerInput): PlayerInput {
  */
 export class TouchGamepad {
   private readonly pointers = new Map<number, TouchAction>();
+  private readonly dpadPointers = new Map<number, "left" | "right">();
   private readonly actionCounts: Record<TouchAction, number> = {
     left: 0,
     right: 0,
@@ -100,6 +101,7 @@ export class TouchGamepad {
 
   clearAll(): void {
     this.pointers.clear();
+    this.dpadPointers.clear();
     (Object.keys(this.actionCounts) as TouchAction[]).forEach((k) => {
       this.actionCounts[k] = 0;
     });
@@ -114,12 +116,90 @@ export class TouchGamepad {
     this.cleanups.length = 0;
   }
 
+  private syncDpadActive(
+    leftBtn: HTMLElement | null,
+    rightBtn: HTMLElement | null,
+  ): void {
+    leftBtn?.classList.toggle("active", this.actionCounts.left > 0);
+    rightBtn?.classList.toggle("active", this.actionCounts.right > 0);
+  }
+
   private bindEvents(): void {
+    const dpadEl = this.root.querySelector<HTMLElement>(".touch-dpad");
+    const leftBtn = this.root.querySelector<HTMLButtonElement>('[data-touch-action="left"]');
+    const rightBtn = this.root.querySelector<HTMLButtonElement>('[data-touch-action="right"]');
+
+    if (dpadEl) {
+      const resolveDpadDir = (clientX: number): "left" | "right" => {
+        if (leftBtn && rightBtn) {
+          const lr = leftBtn.getBoundingClientRect();
+          const rr = rightBtn.getBoundingClientRect();
+          const midX = (lr.right + rr.left) / 2;
+          return clientX < midX ? "left" : "right";
+        }
+        const r = dpadEl.getBoundingClientRect();
+        return clientX < r.left + r.width / 2 ? "left" : "right";
+      };
+
+      const onDpadDown = (e: PointerEvent) => {
+        e.preventDefault();
+        if (this.dpadPointers.has(e.pointerId)) return;
+        try {
+          dpadEl.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore if capture unsupported
+        }
+        const dir = resolveDpadDir(e.clientX);
+        this.dpadPointers.set(e.pointerId, dir);
+        this.actionCounts[dir] += 1;
+        this.syncDpadActive(leftBtn, rightBtn);
+      };
+
+      const onDpadMove = (e: PointerEvent) => {
+        const prev = this.dpadPointers.get(e.pointerId);
+        if (!prev) return;
+        e.preventDefault();
+        const next = resolveDpadDir(e.clientX);
+        if (next !== prev) {
+          this.actionCounts[prev] = Math.max(0, this.actionCounts[prev] - 1);
+          this.actionCounts[next] += 1;
+          this.dpadPointers.set(e.pointerId, next);
+          this.syncDpadActive(leftBtn, rightBtn);
+        }
+      };
+
+      const onDpadRelease = (e: PointerEvent) => {
+        const prev = this.dpadPointers.get(e.pointerId);
+        if (!prev) return;
+        this.dpadPointers.delete(e.pointerId);
+        this.actionCounts[prev] = Math.max(0, this.actionCounts[prev] - 1);
+        this.syncDpadActive(leftBtn, rightBtn);
+      };
+
+      const onContext = (e: Event) => e.preventDefault();
+
+      dpadEl.addEventListener("pointerdown", onDpadDown);
+      dpadEl.addEventListener("pointermove", onDpadMove);
+      dpadEl.addEventListener("pointerup", onDpadRelease);
+      dpadEl.addEventListener("pointercancel", onDpadRelease);
+      dpadEl.addEventListener("lostpointercapture", onDpadRelease);
+      dpadEl.addEventListener("contextmenu", onContext);
+
+      this.cleanups.push(() => {
+        dpadEl.removeEventListener("pointerdown", onDpadDown);
+        dpadEl.removeEventListener("pointermove", onDpadMove);
+        dpadEl.removeEventListener("pointerup", onDpadRelease);
+        dpadEl.removeEventListener("pointercancel", onDpadRelease);
+        dpadEl.removeEventListener("lostpointercapture", onDpadRelease);
+        dpadEl.removeEventListener("contextmenu", onContext);
+      });
+    }
+
     const actionBtns = this.root.querySelectorAll<HTMLButtonElement>("[data-touch-action]");
 
     actionBtns.forEach((btn) => {
       const action = btn.dataset.touchAction as TouchAction | undefined;
-      if (!action) return;
+      if (!action || (dpadEl && (action === "left" || action === "right"))) return;
 
       const onDown = (e: PointerEvent) => {
         e.preventDefault();

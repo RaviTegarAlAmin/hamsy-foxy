@@ -53,6 +53,7 @@ const HIGH_STRESS_BLOCKS: ReadonlySet<PuzzleBlockKind> = new Set([
   "bird_rope_chasm",
   "acorn_jetpack_vault",
   "dash_plate_bridge",
+  "vertical_descent_shaft",
 ]);
 
 function rectsOverlap(a: Rect, b: Rect): boolean {

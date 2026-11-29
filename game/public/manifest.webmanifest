@@ -1,0 +1,10 @@
+{
+  "name": "Hamsy & Foxy",
+  "short_name": "Hamsy & Foxy",
+  "description": "Co-op 2D clockwork platformer for desktop & mobile landscape.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0c141a",
+  "theme_color": "#0c141a"
+}

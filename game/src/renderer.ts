@@ -1,5 +1,6 @@
 import type { AssetManager, SpriteAtlas } from "./assets.js";
 import { findReachableBirdAnchor } from "./props/bird_rope.js";
+import { getMechanicPlugins } from "./props/plugin.js";
 import { type GameState, VIEW_H, VIEW_W } from "./types.js";
 
 /**
@@ -16,7 +17,7 @@ export function renderGame(
   ctx.imageSmoothingEnabled = false;
 
   // 1. Pre-baked parallax backdrop + live accents
-  ctx.drawImage(assets.getBackdrop(state.levelId, state.levelIndex), 0, 0);
+  ctx.drawImage(assets.getBackdrop(state.levelId, state.levelIndex, state.themeId), 0, 0);
   drawParallaxAccents(ctx, state, atlas, t);
 
   // 2. World-space pass with smooth Co-op Camera2D
@@ -26,6 +27,11 @@ export function renderGame(
 
   drawPlatformsAndBridges(ctx, state, atlas, t);
   drawMechanismsAndProps(ctx, state, atlas, t);
+  for (const plugin of getMechanicPlugins()) {
+    if (plugin.render) {
+      plugin.render(ctx, state, atlas.pluginSprites[plugin.id] ?? {}, t);
+    }
+  }
   drawEntities(ctx, state, atlas, t);
   drawHints(ctx, state);
   ctx.restore();
@@ -33,6 +39,9 @@ export function renderGame(
   // 3. Pinned screen-space HUD & Banter
   if (state.activeBanter) drawBanterBubble(ctx, state);
   drawHud(ctx, state, atlas);
+  for (const plugin of getMechanicPlugins()) {
+    plugin.renderHud?.(ctx, state, atlas.pluginSprites[plugin.id] ?? {}, t);
+  }
 
   if (state.roomCompleteTimer > 0 && !state.actComplete) {
     drawBanner(ctx, "GATE UNLOCKED!", "Advancing deeper into Baron Corvus's Estate...");
@@ -408,15 +417,22 @@ function drawEntities(
     blitCentered(ctx, atlas.decoyWatch, state.decoy.x + 8, state.decoy.y + 9);
   }
 
-  // Mechanical Crow Sentries
+  // Mechanical Crow Sentries (far-reaching spotlight cone matching engine.ts hitbox 1:1)
   for (const s of state.sentries) {
+    const coneH = s.visionHeight ?? 130;
+    const coneTop = s.y - 14;
+    const coneBot = coneTop + coneH;
+    const farX = s.x + s.dir * s.visionRange;
     ctx.fillStyle = s.distractedTimer > 0 ? "rgba(255, 214, 92, 0.16)" : "rgba(255, 72, 72, 0.24)";
     ctx.beginPath();
     ctx.moveTo(s.x, s.y + 10);
-    ctx.lineTo(s.x + s.dir * s.visionRange, s.y - 16);
-    ctx.lineTo(s.x + s.dir * s.visionRange, s.y + 56);
+    ctx.lineTo(farX, coneTop);
+    ctx.lineTo(farX, coneBot);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = s.distractedTimer > 0 ? "rgba(255, 214, 92, 0.35)" : "rgba(255, 96, 96, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     blitCentered(
       ctx,
       s.distractedTimer > 0 ? atlas.crowDistracted : atlas.crowSentry,
@@ -518,25 +534,52 @@ function drawHints(ctx: CanvasRenderingContext2D, state: GameState): void {
   }
 }
 
+function wrapBanterLines(text: string, maxChars = 64): string[] {
+  if (text.length <= maxChars) return [text];
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxChars) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      lines.push(words.slice(i).join(" "));
+      return lines;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 function drawBanterBubble(ctx: CanvasRenderingContext2D, state: GameState): void {
   const b = state.activeBanter;
   if (!b) return;
   const accent = b.speaker === "foxy" ? "#3cc7b2" : b.speaker === "hamsy" ? "#ffd452" : "#ff5c7c";
   const label = b.speaker === "foxy" ? "FOXY" : b.speaker === "hamsy" ? "HAMSY" : "BARON CORVUS";
-  const bx = (VIEW_W - 560) / 2;
-  const by = VIEW_H - 54;
+  const lines = wrapBanterLines(b.text, 64);
+  const boxW = 560;
+  const boxH = lines.length > 1 ? 54 : 42;
+  const bx = (VIEW_W - boxW) / 2;
+  const by = VIEW_H - boxH - 12;
   ctx.fillStyle = "rgba(20, 16, 24, 0.92)";
-  ctx.fillRect(bx, by, 560, 42);
+  ctx.fillRect(bx, by, boxW, boxH);
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;
-  ctx.strokeRect(bx, by, 560, 42);
+  ctx.strokeRect(bx, by, boxW, boxH);
   ctx.fillStyle = accent;
   ctx.font = "bold 11px monospace";
   ctx.textAlign = "left";
   ctx.fillText(label, bx + 12, by + 15);
   ctx.fillStyle = "#fff4e0";
   ctx.font = "12px monospace";
-  ctx.fillText(b.text, bx + 12, by + 32);
+  ctx.fillText(lines[0], bx + 12, by + 31, boxW - 24);
+  if (lines[1]) {
+    ctx.fillText(lines[1], bx + 12, by + 46, boxW - 24);
+  }
 }
 
 function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteAtlas): void {

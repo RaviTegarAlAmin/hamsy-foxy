@@ -1,3 +1,5 @@
+import { getTheme } from "./content/registry.js";
+import { getMechanicPlugins } from "./props/plugin.js";
 import { VIEW_H, VIEW_W } from "./types.js";
 
 /**
@@ -37,6 +39,8 @@ export interface SpriteAtlas {
   hamsyPortrait: HTMLCanvasElement;
   stonePattern: CanvasPattern | null;
   timberPattern: CanvasPattern | null;
+  /** Offscreen sprites baked once by registered MechanicPlugins */
+  pluginSprites: Record<string, Record<string, HTMLCanvasElement>>;
 }
 
 function offscreen(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -582,47 +586,60 @@ export class AssetManager {
       hamsyPortrait: bakePortrait("hamsy"),
       stonePattern: targetCtx.createPattern(bakeStoneTile(), "repeat"),
       timberPattern: targetCtx.createPattern(bakeTimberTile(), "repeat"),
+      pluginSprites: Object.fromEntries(
+        getMechanicPlugins()
+          .filter((p) => p.bakeSprites)
+          .map((p) => [p.id, p.bakeSprites!(offscreen)]),
+      ),
     };
     return this.atlas;
   }
 
-  getBackdrop(levelId: string, levelIndex: number): HTMLCanvasElement {
-    const existing = this.backdropCache.get(levelId);
+  getBackdrop(levelId: string, levelIndex: number, themeId?: string): HTMLCanvasElement {
+    const cacheKey = `${themeId ?? "default"}:${levelId}`;
+    const existing = this.backdropCache.get(cacheKey);
     if (existing) return existing;
 
-    const [c, ctx] = offscreen(VIEW_W, VIEW_H);
-    const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-    sky.addColorStop(0, "#0e1e2a");
-    sky.addColorStop(0.55, "#193947");
-    sky.addColorStop(1, "#11242a");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const theme = themeId ? getTheme(themeId) : undefined;
+    let c: HTMLCanvasElement;
+    if (theme?.mode === "procedural" && theme.bakeBackdrop) {
+      c = theme.bakeBackdrop(offscreen, levelId, levelIndex);
+    } else {
+      const [canvas, ctx] = offscreen(VIEW_W, VIEW_H);
+      c = canvas;
+      const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+      sky.addColorStop(0, theme?.palette.skyTop ?? "#0e1e2a");
+      sky.addColorStop(0.55, theme?.palette.skyMid ?? "#193947");
+      sky.addColorStop(1, theme?.palette.skyBottom ?? "#11242a");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
-    ctx.fillStyle = "#142c36";
-    for (let i = 0; i < 14; i += 1) {
-      const tx = i * 78 + ((levelIndex * 31) % 40) - 20;
-      ctx.fillRect(tx, 100 + (i % 3) * 28, 22, 440);
+      ctx.fillStyle = theme?.palette.silhouette ?? "#142c36";
+      for (let i = 0; i < 14; i += 1) {
+        const tx = i * 78 + ((levelIndex * 31) % 40) - 20;
+        ctx.fillRect(tx, 100 + (i % 3) * 28, 22, 440);
+        ctx.beginPath();
+        ctx.arc(tx + 11, 108 + (i % 3) * 24, 36, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const towerX = 240 + levelIndex * 36;
+      ctx.fillStyle = theme?.palette.towerWall ?? "#26333d";
+      ctx.fillRect(towerX, 178, 72, 290);
+      ctx.fillStyle = theme?.palette.towerRoof ?? "#3a3432";
       ctx.beginPath();
-      ctx.arc(tx + 11, 108 + (i % 3) * 24, 36, 0, Math.PI * 2);
+      ctx.moveTo(towerX - 8, 178);
+      ctx.lineTo(towerX + 36, 110);
+      ctx.lineTo(towerX + 80, 178);
+      ctx.closePath();
       ctx.fill();
     }
-
-    const towerX = 240 + levelIndex * 36;
-    ctx.fillStyle = "#26333d";
-    ctx.fillRect(towerX, 178, 72, 290);
-    ctx.fillStyle = "#3a3432";
-    ctx.beginPath();
-    ctx.moveTo(towerX - 8, 178);
-    ctx.lineTo(towerX + 36, 110);
-    ctx.lineTo(towerX + 80, 178);
-    ctx.closePath();
-    ctx.fill();
 
     if (this.backdropCache.size >= 6) {
       const oldestKey = this.backdropCache.keys().next().value;
       if (oldestKey) this.backdropCache.delete(oldestKey);
     }
-    this.backdropCache.set(levelId, c);
+    this.backdropCache.set(cacheKey, c);
     return c;
   }
 

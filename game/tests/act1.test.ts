@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLevelState, stepGame } from "../src/engine.js";
+import { createLevelState, rectTouchesCrowCone, stepGame } from "../src/engine.js";
 import { validateLevelDesign } from "../src/level_validator.js";
 import { ACT1_LEVELS } from "../src/levels/act1.js";
 import { getRopeTip } from "../src/props/bird_rope.js";
@@ -184,5 +184,13 @@ describe("Act 1 — Single-Solution, Fixed-Length Pendulum & Prop Components (Ti
     state = tickMany(state, 210);
     expect(state.hamsy.jetpackFuel).toBe(0);
     expect(state.fuelNuts[0].available).toBe(true);
+  });
+
+  it("Crow Sentry hitbox follows the exact triangular light cone (no phantom hits below the narrow beam)", () => {
+    const crow = { x: 520, y: 256, dir: 1 as const, visionRange: 270, visionHeight: 155 };
+    // Jumping right under the narrow apex area (x=540..562, y=340..362) is visually outside the red triangle!
+    expect(rectTouchesCrowCone({ x: 540, y: 340, w: 22, h: 22 }, crow)).toBe(false);
+    // Jumping into the wide far end of the red triangle (x=740..762, y=340..362) IS inside the light!
+    expect(rectTouchesCrowCone({ x: 740, y: 340, w: 22, h: 22 }, crow)).toBe(true);
   });
 });

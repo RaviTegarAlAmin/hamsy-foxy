@@ -91,7 +91,8 @@ class PlaytestRunner {
         return;
       }
       const dir = cx < targetX ? { right: true } : { left: true };
-      const shouldJump = p.onGround && bottom > maxBottomY;
+      const shouldJump =
+        (p.onGround && bottom > maxBottomY) || (!p.onGround && p.vy < -120);
       if (who === "foxy") {
         this.tick(1, { ...dir, jump: shouldJump }, {});
       } else {
@@ -189,7 +190,7 @@ class PlaytestRunner {
           break;
         }
       }
-      const needJump = this.state.foxy.onGround;
+      const needJump = this.state.foxy.onGround || this.state.foxy.vy < -120;
       this.tick(1, { right: true, jump: needJump });
     }
     if (!tied) {
@@ -392,9 +393,11 @@ export function playtestStage2(): PlaytestResult {
 export function playtestStage3(): PlaytestResult {
   const bot = new PlaytestRunner(2);
 
-  // Block A: Foxy crosses Gear Bridge & drops Decoy to distract Crow #1!
-  bot.walkTo("foxy", 460, { maxFrames: 260 });
+  // Block A: Foxy drops Clockwork Decoy from safe cover (x=210) to distract far-seeing Crow #1, then crosses!
+  bot.walkTo("foxy", 210, { maxFrames: 140 });
   bot.tick(2, { ability3: true }); // Clockwork Decoy!
+  bot.walkTo("foxy", 460, { maxFrames: 240 });
+  bot.tick(2, { ability3: true }); // Refresh Decoy closer to Crow #1!
 
   // Hamsy crosses Gear Bridge, drops into tunnel mouth (x=700), rolls left for Fuel Nut #1, climbs out!
   bot.walkTo("hamsy", 704, { maxFrames: 360 });
@@ -413,8 +416,9 @@ export function playtestStage3(): PlaytestResult {
   bot.hamsyActivate("lever-3-belfry1");
   bot.notes.push("Block A cleared (Fuel Nut #1 + Decoy + Jetpack Lever)");
 
-  // Both cross Span 2 Bridge to Block B (Foxy hops cleanly over the 60px tunnel mouth!)
-  bot.walkTo("hamsy", 1140, { maxFrames: 320 });
+  // Refresh Foxy's Decoy so Crow #1 stays distracted while Hamsy rolls safely across Span 2 Bridge to Block B!
+  bot.tick(2, { ability3: true });
+  bot.walkTo("hamsy", 1140, { roll: true, maxFrames: 320 });
   bot.walkTo("foxy", 672, { maxFrames: 240 });
   bot.jumpOnto("foxy", 772, 432);
   // Foxy drops Clockwork Decoy [F] right beneath Crow #2 Balcony (x=1110), then steps back to x=1005 to tie onto Bird Anchor!

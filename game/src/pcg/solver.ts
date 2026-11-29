@@ -1,7 +1,12 @@
-import { stepGame, createLevelState } from "../engine.js";
+import {
+  stepGame,
+  createLevelState,
+  createLevelStateFromDef,
+} from "../engine.js";
 import { ACT1_LEVELS } from "../levels/act1.js";
 import { BIRD_ROPE_CONFIG } from "../props/bird_rope.js";
 import { FUEL_NUT_CONFIG } from "../props/fuel_nut.js";
+import { getMechanicPlugins } from "../props/plugin.js";
 import {
   FIXED_DT,
   FOXY_H,
@@ -1146,12 +1151,16 @@ function buildBirdRopeEdges(
     const ropeReqId =
       rope.unlockedBy && rope.unlockedBy.length > 0 ? rope.id : undefined;
 
-    // 1. Find all surfaces from which Foxy can jump and grab `rope` (within `rope.ropeLength` and `handY >= rope.y + 10`)
+    // 1. Find all surfaces from which Foxy can jump (vertically OR forward off the edge)
+    // and grab `rope` (within `rope.ropeLength` and `handY >= rope.y + 10`)
     const grabSurfaces: NavSurface[] = [];
     for (const sa of surfaces) {
       const meta = metaMap.get(sa.id);
       if (!meta || !meta.foxyStandable) continue;
 
+      let canGrab = false;
+
+      // 1a. Fast vertical-jump reach check above/near `sa`
       const minHandX = sa.x - 16;
       const maxHandX = sa.x + sa.w + 16;
       const standHandY = sa.topY - FOXY_H + 16;
@@ -1159,21 +1168,52 @@ function buildBirdRopeEdges(
 
       const hx = clamp(rope.x, minHandX, maxHandX);
       const hy = clamp(rope.y + 10, jumpPeakHandY, standHandY);
-      if (hy < rope.y + 10) continue;
+      if (hy >= rope.y + 10 && Math.hypot(hx - rope.x, hy - rope.y) <= rope.ropeLength) {
+        const grabBody: Rect = {
+          x: hx - FOXY_W / 2,
+          y: hy - 16,
+          w: FOXY_W,
+          h: FOXY_H,
+        };
+        if (!hitsStaticPlatform(level, grabBody)) {
+          canGrab = true;
+        }
+      }
 
-      const dist = Math.hypot(hx - rope.x, hy - rope.y);
-      if (dist > rope.ropeLength) continue;
+      // 1b. Forward jump arc off `sa`'s near edge toward `rope.x` (matches real gameplay)
+      if (!canGrab) {
+        const dir: 1 | -1 = rope.x >= sa.x + sa.w / 2 ? 1 : -1;
+        const edgeDist =
+          dir === 1 ? rope.x - (sa.x + sa.w) : sa.x - rope.x;
+        if (edgeDist >= -24 && edgeDist <= rope.ropeLength + foxyEnv.maxJumpDistance) {
+          let fx = dir === 1 ? sa.x + sa.w - FOXY_W * 0.6 : sa.x - FOXY_W * 0.4;
+          let fy = sa.topY - FOXY_H;
+          let vx = dir * foxyEnv.runSpeed;
+          let vy = foxyEnv.jumpVy;
+          for (let frame = 0; frame < 34; frame += 1) {
+            vy = Math.min(ENGINE_PHYSICS.maxFall, vy + ENGINE_PHYSICS.gravity * FIXED_DT);
+            fx += vx * FIXED_DT;
+            fy += vy * FIXED_DT;
+            const body: Rect = { x: fx, y: fy, w: FOXY_W, h: FOXY_H };
+            if (hitsStaticPlatform(level, body) || hitsHazard(level, body)) {
+              break;
+            }
+            const handX = fx + FOXY_W / 2;
+            const handY = fy + 16;
+            if (
+              handY >= rope.y + 10 &&
+              Math.hypot(handX - rope.x, handY - rope.y) <= rope.ropeLength
+            ) {
+              canGrab = true;
+              break;
+            }
+          }
+        }
+      }
 
-      // Verify Foxy's body is unobstructed at the grab point (hx, hy)
-      const grabBody: Rect = {
-        x: hx - FOXY_W / 2,
-        y: hy - 16,
-        w: FOXY_W,
-        h: FOXY_H,
-      };
-      if (hitsStaticPlatform(level, grabBody)) continue;
-
-      grabSurfaces.push(sa);
+      if (canGrab) {
+        grabSurfaces.push(sa);
+      }
     }
 
     if (grabSurfaces.length === 0) continue;
@@ -1340,6 +1380,13 @@ export function buildTraversalGraph(
   // 7. Foxy Bird-Rope pendulum swings
   const birdEdges = buildBirdRopeEdges(level, surfaces, metaMap, foxyEnv);
   edges.push(...birdEdges);
+
+  // 8. Registered Act 2+ MechanicPlugin traversal edges
+  for (const plugin of getMechanicPlugins()) {
+    if (plugin.buildSolverEdges) {
+      edges.push(...plugin.buildSolverEdges(level, surfaces, foxyEnv, hamsyEnv));
+    }
+  }
 
   return edges;
 }
@@ -1950,143 +1997,7 @@ function createHeadlessStateFromLevel(level: LevelDef): GameState {
   if (act1Idx >= 0 && ACT1_LEVELS[act1Idx] === level) {
     return createLevelState(act1Idx);
   }
-
-  const foxyRect: Rect = {
-    x: level.spawnFoxy.x,
-    y: level.spawnFoxy.y,
-    w: FOXY_W,
-    h: FOXY_H,
-  };
-  const hamsyRect: Rect = {
-    x: level.spawnHamsy.x,
-    y: level.spawnHamsy.y,
-    w: HAMSY_W,
-    h: HAMSY_H,
-  };
-
-  const fx = foxyRect.x + foxyRect.w / 2;
-  const fy = foxyRect.y + foxyRect.h / 2;
-  const hx = hamsyRect.x + hamsyRect.w / 2;
-  const hy = hamsyRect.y + hamsyRect.h / 2;
-  const zoom = clamp(
-    Math.min(
-      VIEW_W / (Math.abs(fx - hx) + 280),
-      VIEW_H / (Math.abs(fy - hy) + 210),
-      1.0,
-    ),
-    0.76,
-    1.0,
-  );
-  const visibleW = VIEW_W / zoom;
-  const visibleH = VIEW_H / zoom;
-
-  return {
-    levelIndex: 0,
-    levelId: level.id,
-    levelTitle: level.title,
-    worldWidth: level.worldWidth,
-    worldHeight: level.worldHeight,
-    camera: {
-      x: clamp((fx + hx) / 2 - visibleW / 2, 0, Math.max(0, level.worldWidth - visibleW)),
-      y: clamp((fy + hy) / 2 - visibleH / 2, 0, Math.max(0, level.worldHeight - visibleH)),
-      zoom,
-    },
-    elapsedSec: 0,
-    totalSunseeds: 0,
-    foxy: {
-      ...foxyRect,
-      vx: 0,
-      vy: 0,
-      facing: 1,
-      onGround: false,
-      coyoteTimer: 0,
-      hearts: 3,
-      invulnTimer: 0,
-      animTime: 0,
-      dashTimer: 0,
-      dashCooldown: 0,
-      hasAirDashed: false,
-      swingRopeId: null,
-      swingRadius: 0,
-      swingCooldown: 0,
-      tossCooldown: 0,
-      decoyCooldown: 0,
-      checkpointX: level.spawnFoxy.x,
-      checkpointY: level.spawnFoxy.y,
-      afterimages: [],
-    },
-    hamsy: {
-      ...hamsyRect,
-      vx: 0,
-      vy: 0,
-      facing: 1,
-      onGround: false,
-      coyoteTimer: 0,
-      hearts: 3,
-      invulnTimer: 0,
-      animTime: 0,
-      rolling: false,
-      rollAngle: 0,
-      wrenching: false,
-      inWheelId: null,
-      onFoxyHead: false,
-      jetpackUnlocked: level.jetpackUnlocked,
-      jetpackActive: false,
-      jetpackFuel: 0,
-      acornChargesHeld: 0,
-      checkpointX: level.spawnHamsy.x,
-      checkpointY: level.spawnHamsy.y,
-    },
-    platforms: level.platforms.map((p) => ({ ...p })),
-    gearBridges: level.gearBridges.map((b) => ({
-      ...b,
-      extended: b.defaultExtended,
-      progress: b.defaultExtended ? 1 : 0,
-    })),
-    brassGates: level.brassGates.map((g) => ({
-      ...g,
-      open: false,
-      openProgress: 0,
-    })),
-    valves: level.valves.map((v) => ({
-      ...v,
-      roleOnly: "hamsy",
-      progress: 0,
-      activated: false,
-    })),
-    plates: level.plates.map((p) => ({
-      ...p,
-      pressed: false,
-    })),
-    birdRopes: level.birdRopes.map((r) => ({
-      ...r,
-      unlocked: !r.unlockedBy || r.unlockedBy.length === 0,
-      angle: 0,
-      angularVel: 0,
-      swingCount: 0,
-    })),
-    hazards: level.hazards.map((h) => ({ ...h })),
-    sentries: level.sentries.map((s) => ({
-      ...s,
-      dir: 1,
-      distractedTimer: 0,
-    })),
-    sunseeds: level.sunseeds.map((s) => ({ ...s, collected: false })),
-    fuelNuts: level.fuelNuts.map((n) => ({
-      ...n,
-      available: true,
-      regrowTimer: 0,
-    })),
-    checkpoints: level.checkpoints.map((c) => ({ ...c, reached: false })),
-    decoy: null,
-    exitGate: { ...level.exitGate, foxyReady: false, hamsyReady: false },
-    hints: level.hints.map((h) => ({ ...h })),
-    particles: [],
-    triggeredBanter: {},
-    activeBanter: null,
-    roomCompleteTimer: 0,
-    actComplete: false,
-  };
+  return createLevelStateFromDef(level, -1, 0);
 }
 
 /**

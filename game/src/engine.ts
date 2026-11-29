@@ -1,9 +1,19 @@
-import { ACT1_LEVELS } from "./levels/act1.js";
+import {
+  getAllStageModules,
+  getNextStageModule,
+  getStageIndex,
+  resolveStageLevel,
+} from "./content/registry.js";
 import { stepBirdRopes, tryGrabBirdRope } from "./props/bird_rope.js";
 import { stepAcornJetpackThrust, stepFuelAcornNuts } from "./props/fuel_nut.js";
 import { stepMechanisms } from "./props/mechanisms.js";
+import { getMechanicPlugins } from "./props/plugin.js";
+import "./props/dynamic_kinetics.plugin.js";
+import "./boss/plugin.js";
 import { stepWheelAndLeverLocks } from "./props/wheel_lock.js";
 import {
+  type BanterQueueItem,
+  type CharacterId,
   FIXED_DT,
   FOXY_H,
   FOXY_W,
@@ -12,6 +22,7 @@ import {
   HAMSY_ROLL_H,
   HAMSY_ROLL_W,
   HAMSY_W,
+  type LevelDef,
   type PlayerInput,
   type Rect,
   VIEW_H,
@@ -28,6 +39,36 @@ export function rectsOverlap(a: Rect, b: Rect): boolean {
     a.y < b.y + b.h &&
     a.y + a.h > b.y
   );
+}
+
+/**
+ * Exact AABB-vs-triangle intersection matching the rendered Crow Sentry light cone
+ * `(s.x, s.y + 10) -> (farX, s.y - 14) -> (farX, s.y - 14 + coneH)` pixel-for-pixel.
+ */
+export function rectTouchesCrowCone(
+  body: Rect,
+  s: { x: number; y: number; dir: 1 | -1; visionRange: number; visionHeight?: number },
+): boolean {
+  const coneH = s.visionHeight ?? 130;
+  const apexY = s.y + 10;
+  const coneTop = s.y - 14;
+  const coneBot = coneTop + coneH;
+  const farX = s.x + s.dir * s.visionRange;
+  const coneMinX = Math.min(s.x, farX);
+  const coneMaxX = Math.max(s.x, farX);
+
+  const overlapMinX = Math.max(body.x, coneMinX);
+  const overlapMaxX = Math.min(body.x + body.w, coneMaxX);
+  if (overlapMaxX <= overlapMinX) return false;
+
+  // Because topY(t) decreases and botY(t) increases with t in [0,1],
+  // the widest vertical slice of the triangle overlapping `body` is at `tMax`.
+  const farthestX = s.dir === 1 ? overlapMaxX : overlapMinX;
+  const tMax = Math.max(0, Math.min(1, Math.abs(farthestX - s.x) / s.visionRange));
+  const sliceTop = apexY + tMax * (coneTop - apexY);
+  const sliceBot = apexY + tMax * (coneBot - apexY);
+
+  return body.y < sliceBot && body.y + body.h > sliceTop;
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -65,13 +106,11 @@ function computeCameraTarget(
   };
 }
 
-export function createLevelState(
-  levelIndex = 0,
+export function createLevelStateFromDef(
+  def: LevelDef,
+  levelIndex = -1,
   carrySunseeds = 0,
 ): GameState {
-  const idx = Math.max(0, Math.min(levelIndex, ACT1_LEVELS.length - 1));
-  const def = ACT1_LEVELS[idx];
-
   const foxyRect: Rect = {
     x: def.spawnFoxy.x,
     y: def.spawnFoxy.y,
@@ -86,9 +125,11 @@ export function createLevelState(
   };
 
   return {
-    levelIndex: idx,
+    levelIndex,
     levelId: def.id,
     levelTitle: def.title,
+    themeId: def.themeId,
+    stageKind: def.stageKind,
     worldWidth: def.worldWidth,
     worldHeight: def.worldHeight,
     camera: computeCameraTarget(
@@ -106,6 +147,8 @@ export function createLevelState(
       facing: 1,
       onGround: false,
       coyoteTimer: 0,
+      jumpBufferTimer: 0,
+      jumpRising: false,
       hearts: 3,
       invulnTimer: 0,
       animTime: 0,
@@ -128,6 +171,8 @@ export function createLevelState(
       facing: 1,
       onGround: false,
       coyoteTimer: 0,
+      jumpBufferTimer: 0,
+      jumpRising: false,
       hearts: 3,
       invulnTimer: 0,
       animTime: 0,
@@ -187,15 +232,36 @@ export function createLevelState(
     decoy: null,
     exitGate: { ...def.exitGate, foxyReady: false, hamsyReady: false },
     hints: def.hints.map((h) => ({ ...h })),
+    banter: def.banter.map((b) => ({ ...b })),
     particles: [],
     triggeredBanter: {},
     activeBanter: null,
+    banterQueue: [],
     roomCompleteTimer: 0,
     actComplete: false,
+    isCustomLevel: levelIndex < 0,
+    pluginState: def.pluginProps ? structuredClone(def.pluginProps) : undefined,
   };
 }
 
-function getActiveSolids(state: GameState): Rect[] {
+export function createLevelState(
+  levelIndex = 0,
+  carrySunseeds = 0,
+): GameState {
+  const allStages = getAllStageModules();
+  const idx = Math.max(0, Math.min(levelIndex, allStages.length - 1));
+  return createLevelStateFromDef(resolveStageLevel(idx), idx, carrySunseeds);
+}
+
+export function createLevelStateByStageId(
+  stageId: string,
+  carrySunseeds = 0,
+): GameState {
+  const idx = getStageIndex(stageId);
+  return createLevelStateFromDef(resolveStageLevel(stageId), idx, carrySunseeds);
+}
+
+function getActiveSolids(state: GameState, who?: CharacterId): Rect[] {
   const solids: Rect[] = [...state.platforms];
   for (const b of state.gearBridges) {
     if (b.progress > 0.55) {
@@ -212,7 +278,40 @@ function getActiveSolids(state: GameState): Rect[] {
       });
     }
   }
+  for (const plugin of getMechanicPlugins()) {
+    const extra = plugin.getSolids?.(state, who);
+    if (extra && extra.length > 0) {
+      solids.push(...extra);
+    }
+  }
   return solids;
+}
+
+export function enqueueBanter(
+  state: GameState,
+  item: BanterQueueItem,
+  interrupt = false,
+): void {
+  if (interrupt || !state.activeBanter) {
+    state.activeBanter = {
+      speaker: item.speaker,
+      text: item.text,
+      timer: item.duration ?? 3.6,
+    };
+    return;
+  }
+  const lastQueued = state.banterQueue[state.banterQueue.length - 1];
+  if (lastQueued) {
+    if (lastQueued.speaker === item.speaker && lastQueued.text === item.text) {
+      return;
+    }
+  } else if (
+    state.activeBanter.speaker === item.speaker &&
+    state.activeBanter.text === item.text
+  ) {
+    return;
+  }
+  state.banterQueue.push({ ...item });
 }
 
 function emitParticles(
@@ -287,6 +386,8 @@ function respawnPlayer(
   p.y = p.checkpointY;
   p.vx = 0;
   p.vy = 0;
+  p.jumpBufferTimer = 0;
+  p.jumpRising = false;
   if (who === "hamsy") {
     state.hamsy.jetpackActive = false;
   } else {
@@ -296,6 +397,20 @@ function respawnPlayer(
   }
   state.activeBanter = { speaker: who, text: message, timer: 2.2 };
   emitParticles(state, p.x + p.w / 2, p.y + p.h / 2, 10, "#ff6624");
+}
+
+export function handlePlayerHazardHit(
+  state: GameState,
+  who: CharacterId,
+  reason: string,
+  fallbackMessage: string,
+): void {
+  for (const plugin of getMechanicPlugins()) {
+    if (plugin.onPlayerHazardHit?.(state, who, reason)) {
+      return;
+    }
+  }
+  respawnPlayer(state, who, fallbackMessage);
 }
 
 export function stepGame(
@@ -309,15 +424,22 @@ export function stepGame(
   if (state.roomCompleteTimer > 0) {
     state.roomCompleteTimer += dt;
     if (state.roomCompleteTimer >= 1.6 && !state.actComplete) {
-      if (state.levelIndex + 1 < ACT1_LEVELS.length) {
-        return createLevelState(state.levelIndex + 1, state.totalSunseeds);
+      if (!state.isCustomLevel && state.levelIndex >= 0) {
+        const nextStage = getNextStageModule(state.levelId);
+        if (nextStage) {
+          const nextIdx = getStageIndex(nextStage.id);
+          return createLevelStateFromDef(
+            resolveStageLevel(nextStage.id),
+            nextIdx,
+            state.totalSunseeds,
+          );
+        }
       }
       state.actComplete = true;
     }
     return state;
   }
 
-  const solids = getActiveSolids(state);
   const f = state.foxy;
   const h = state.hamsy;
   const prevFoxyX = f.x;
@@ -332,6 +454,14 @@ export function stepGame(
   if (state.activeBanter) {
     state.activeBanter.timer -= dt;
     if (state.activeBanter.timer <= 0) state.activeBanter = null;
+  }
+  if (!state.activeBanter && state.banterQueue.length > 0) {
+    const nextBanter = state.banterQueue.shift()!;
+    state.activeBanter = {
+      speaker: nextBanter.speaker,
+      text: nextBanter.text,
+      timer: nextBanter.duration ?? 3.6,
+    };
   }
 
   f.afterimages = f.afterimages
@@ -363,6 +493,7 @@ export function stepGame(
     if (h.onFoxyHead || dist < 64) {
       h.onFoxyHead = false;
       h.onGround = false;
+      h.jumpRising = false;
       h.vx = f.facing * 205;
       h.vy = -480;
       h.y = Math.min(h.y, f.y - h.h - 2);
@@ -424,16 +555,27 @@ export function stepGame(
       const airControl = f.onGround ? 16 : 4.5;
       f.vx += (targetVx - f.vx) * Math.min(1, dt * airControl);
       f.coyoteTimer = f.onGround ? 0.1 : Math.max(0, f.coyoteTimer - dt);
-      if (foxyIn.jump && f.coyoteTimer > 0) {
+      f.jumpBufferTimer = foxyIn.jump ? 0.1 : Math.max(0, f.jumpBufferTimer - dt);
+      if (f.jumpBufferTimer > 0 && f.coyoteTimer > 0) {
         f.vy = -410;
         f.onGround = false;
         f.coyoteTimer = 0;
+        f.jumpBufferTimer = 0;
+        f.jumpRising = true;
+      }
+      if (f.jumpRising && !foxyIn.jump && f.vy < -120) {
+        f.vy *= 0.55;
+        f.jumpRising = false;
       }
       f.vy = Math.min(MAX_FALL, f.vy + GRAVITY * dt);
+      if (f.vy >= 0) f.jumpRising = false;
     }
 
-    moveAndCollide(f, solids, dt);
-    if (f.onGround) f.hasAirDashed = false;
+    moveAndCollide(f, getActiveSolids(state, "foxy"), dt);
+    if (f.onGround) {
+      f.hasAirDashed = false;
+      f.jumpRising = false;
+    }
   }
 
   const foxyDx = f.x - prevFoxyX;
@@ -452,6 +594,8 @@ export function stepGame(
     h.animTime += dt * 12;
   }
 
+  const hamsySolids = getActiveSolids(state, "hamsy");
+
   // Compact Ball Roll
   if (hamsyIn.ability1) {
     if (!h.rolling) {
@@ -468,7 +612,7 @@ export function stepGame(
       w: HAMSY_W,
       h: HAMSY_H,
     };
-    if (!solids.some((s) => rectsOverlap(standRect, s))) {
+    if (!hamsySolids.some((s) => rectsOverlap(standRect, s))) {
       h.y -= HAMSY_H - h.h;
       h.w = HAMSY_W;
       h.h = HAMSY_H;
@@ -481,11 +625,19 @@ export function stepGame(
   h.vx += (targetHvx - h.vx) * Math.min(1, dt * (h.rolling ? 10 : 16));
 
   h.coyoteTimer = h.onGround ? 0.1 : Math.max(0, h.coyoteTimer - dt);
-  if (hamsyIn.jump && h.coyoteTimer > 0) {
+  h.jumpBufferTimer = hamsyIn.jump ? 0.1 : Math.max(0, h.jumpBufferTimer - dt);
+  if (h.jumpBufferTimer > 0 && h.coyoteTimer > 0) {
     h.vy = -345;
     h.onGround = false;
     h.coyoteTimer = 0;
+    h.jumpBufferTimer = 0;
+    h.jumpRising = true;
   }
+  if (h.jumpRising && !hamsyIn.jump && !h.jetpackActive && h.vy < -120) {
+    h.vy *= 0.55;
+    h.jumpRising = false;
+  }
+  if (h.vy >= 0 || h.jetpackActive) h.jumpRising = false;
 
   // Delegate Wheel & Lever Locks to wheel_lock prop component
   const busyWithWheel = stepWheelAndLeverLocks(
@@ -523,7 +675,7 @@ export function stepGame(
 
   const prevHBottom = h.y + h.h;
   if (!h.inWheelId) {
-    moveAndCollide(h, solids, dt);
+    moveAndCollide(h, hamsySolids, dt);
   }
 
   // Hamster Tower: solid head-stand on top of Foxy!
@@ -593,11 +745,26 @@ export function stepGame(
     dt,
   );
 
+  // Run any registered Act 2+ MechanicPlugin simulation hooks
+  for (const plugin of getMechanicPlugins()) {
+    plugin.step?.({
+      state,
+      foxyIn,
+      hamsyIn,
+      dt,
+      emitParticles: (x, y, count, color, spread, vyBias) =>
+        emitParticles(state, x, y, count, color, spread, vyBias),
+      hurtPlayer: (who, reason, message) =>
+        handlePlayerHazardHit(state, who, reason, message ?? "Ouch!"),
+      enqueueBanter: (item, interrupt) => enqueueBanter(state, item, interrupt),
+    });
+  }
+
   // ---------------- MECHANICAL CROW SENTRIES ----------------
   for (const s of state.sentries) {
     if (state.decoy) {
       const distToDecoy = Math.hypot(state.decoy.x - s.x, state.decoy.y - s.y);
-      if (distToDecoy < 380) {
+      if (distToDecoy < 440) {
         s.distractedTimer = Math.max(s.distractedTimer, 0.5);
         s.dir = state.decoy.x >= s.x ? 1 : -1;
       }
@@ -614,16 +781,21 @@ export function stepGame(
         s.dir = -1;
       }
 
-      const cone: Rect =
-        s.dir === 1
-          ? { x: s.x + 8, y: s.y - 12, w: s.visionRange, h: 72 }
-          : { x: s.x - s.visionRange, y: s.y - 12, w: s.visionRange, h: 72 };
-
-      if (rectsOverlap(f, cone) && f.dashTimer <= 0) {
-        respawnPlayer(state, "foxy", "CAW! Spotted by Corvus's crow—drop a Decoy [F]!");
+      if (rectTouchesCrowCone(f, s) && f.dashTimer <= 0) {
+        handlePlayerHazardHit(
+          state,
+          "foxy",
+          "crow_sentry",
+          "CAW! Spotted by Corvus's crow—drop a Decoy [F]!",
+        );
       }
-      if (rectsOverlap(h, cone) && !h.rolling) {
-        respawnPlayer(state, "hamsy", "Yikes! Crow spotlight—ask Foxy for a Decoy!");
+      if (rectTouchesCrowCone(h, s) && !h.rolling) {
+        handlePlayerHazardHit(
+          state,
+          "hamsy",
+          "crow_sentry",
+          "Yikes! Crow spotlight—ask Foxy for a Decoy!",
+        );
       }
     }
   }
@@ -631,14 +803,53 @@ export function stepGame(
   // ---------------- HAZARDS, FALLS & SUNSEEDS ----------------
   for (const haz of state.hazards) {
     if (rectsOverlap(f, haz) && f.dashTimer <= 0) {
-      respawnPlayer(state, "foxy", "Ouch! Watch those brass thorns!");
+      handlePlayerHazardHit(
+        state,
+        "foxy",
+        "hazard",
+        "Ouch! Watch those brass thorns!",
+      );
     }
     if (rectsOverlap(h, haz)) {
-      respawnPlayer(state, "hamsy", "Whoa! Nearly dropped my wrench!");
+      handlePlayerHazardHit(
+        state,
+        "hamsy",
+        "hazard",
+        "Whoa! Nearly dropped my wrench!",
+      );
     }
   }
-  if (f.y > state.worldHeight + 40) respawnPlayer(state, "foxy", "Whoa—deep drop!");
-  if (h.y > state.worldHeight + 40) respawnPlayer(state, "hamsy", "Oof—good thing I wear goggles!");
+  if (f.y > state.worldHeight + 40) {
+    handlePlayerHazardHit(state, "foxy", "pit_fall", "Whoa—deep drop!");
+    if (f.y > state.worldHeight + 40) {
+      f.x = f.checkpointX;
+      f.y = f.checkpointY;
+      f.vx = 0;
+      f.vy = 0;
+      f.jumpBufferTimer = 0;
+      f.jumpRising = false;
+      f.dashTimer = 0;
+      f.swingRopeId = null;
+      f.swingRadius = 0;
+    }
+  }
+  if (h.y > state.worldHeight + 40) {
+    handlePlayerHazardHit(
+      state,
+      "hamsy",
+      "pit_fall",
+      "Oof—good thing I wear goggles!",
+    );
+    if (h.y > state.worldHeight + 40) {
+      h.x = h.checkpointX;
+      h.y = h.checkpointY;
+      h.vx = 0;
+      h.vy = 0;
+      h.jumpBufferTimer = 0;
+      h.jumpRising = false;
+      h.jetpackActive = false;
+    }
+  }
 
   for (const seed of state.sunseeds) {
     if (seed.collected) continue;
@@ -651,16 +862,15 @@ export function stepGame(
   }
 
   // ---------------- BANTER TRIGGERS ----------------
-  const def = ACT1_LEVELS[state.levelIndex];
-  for (const b of def.banter) {
+  for (const b of state.banter) {
     if (state.triggeredBanter[b.id]) continue;
     if (Math.max(f.x, h.x) >= b.triggerX) {
       state.triggeredBanter[b.id] = true;
-      state.activeBanter = {
+      enqueueBanter(state, {
         speaker: b.speaker,
         text: b.text,
-        timer: b.duration ?? 3.6,
-      };
+        duration: b.duration,
+      });
     }
   }
 

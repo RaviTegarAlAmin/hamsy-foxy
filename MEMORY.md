@@ -3,40 +3,34 @@
 > Hard-capped rolling summary (~1,500 tokens max). Read this first in fresh handoff sessions instead of replaying old transcripts.
 
 ## Architecture Decisions
-- **Runtime**: Unified TypeScript on Node 24 (`node:sqlite` built-in; Windows PowerShell 5.1 — use `npm.cmd`/`npx.cmd` and `; if ($LASTEXITCODE -eq 0) { ... }`).
-- **PEV Orchestrator (`agent/`)**: Single LangGraph.js `Plan -> Execute -> Verify` graph with permission-sandboxed nodes (`researcher`, `coder`, `content_maker`, `verifier_reviewer`, read-only `planner`), SQLite checkpoints/cache, Circuit Breaker, and `.agent_state/STOP` kill switch.
-- **Session Cost Control**:
-  - Workspace skill `.agents/skills/milestone-handoff/SKILL.md` handles clean `MEMORY.md` updates + fresh Flash conversation handoffs via `ConversationService/CreateConversation`.
-  - Reusable `run_workflow` script `workflows/pev_milestone.py` runs Pro for planning and fresh Flash sessions per execution step (requires `python3` on PATH).
-- **Hosting**: Cloudflare Workers Free Tier (`game/wrangler.jsonc`, `game/worker/index.ts` Static Assets + SQLite `GameRoom` Durable Object with Hibernatable WebSockets) + Local 2P fallback (`game/src/net.ts`).
+- **Runtime**: Unified TypeScript on Node 24 (`node:sqlite` built-in; Windows PowerShell 5.1 — always use `npm.cmd`/`npx.cmd` and `; if ($LASTEXITCODE -eq 0) { ... }`).
+- **Verification Gate**: `npm.cmd run verify` runs root `tsc`, `game` `tsc`, worker `tsc`, `vitest run`, and `vite build`. Every registered stage must pass `validateLevelDesign`, `solveCoopLevel`, and headless verification (`verifyGeneratedLevelHeadless` / `verifyBossEncounterHeadless`).
+- **Orchestration Discipline**:
+  - **Neon = Coordinator/Architect**: Delegate heavy multi-file or per-stage implementation to fresh `"flash"` subagents (`invoke_subagent` with `TypeName: "self"`, `Model: "flash"`) or `run_workflow` (`workflows/pev_milestone.py`) so coordinator context never bloats.
+  - `.agents/skills/milestone-handoff/SKILL.md`: Persist specs in `design/` + `MEMORY.md` before handoffs so old sessions can be safely archived/deleted.
+- **Hosting & Multiplayer**: Cloudflare Workers Free Tier (`game/wrangler.jsonc`, `game/worker/index.ts` Static Assets + SQLite `GameRoom` Durable Object with Hibernatable WebSockets) + `15Hz` `SnapshotDelta` sync (`net.ts`, which auto-syncs `state.pluginState`!). Zero login (`localStorage` `SaveStore` only).
 
-## Core Game Rules (Non-Negotiable)
-- **Strict 1-Solution Exclusivity**: Every puzzle block has ONE exact role-exclusive co-op solution. Never let Foxy's Shadow Dash skip Bird-Anchor chasms; never let Foxy enter Hamsy's 26px tunnels/valves; never let Hamsy trigger Foxy-only plates.
-- **Bird Anchor (`game/src/props/bird_rope.ts`)**: Small woodland bird carries NO idle dangling rope—**Foxy** carries the rope and ties `[E]` onto the bird purely as an overhead anchor at strictly fixed radius `r` with real pendulum momentum pumping.
-- **Moment-Specific Acorn Nut-Jetpack (`game/src/props/fuel_nut.ts`)**: Starts at `0` fuel, never auto-recharges; fueled strictly by puzzle Fuel Acorn Nuts (regrow on empty landing to prevent softlocks).
-- **Reusable Assets (`game/src/assets.ts`)**: Pre-baked `SpriteAtlas` + slim `game/src/renderer.ts` + self-contained prop components in `game/src/props/`.
+## Core Game, Kinetic Density & Boss Rules (see `.agent/rules/hamsy-foxy-workflow.md`)
+- **Strict 1-Solution Exclusivity**: Every puzzle block and boss phase requires BOTH Foxy (`FOXY_H=52`) and Hamsy (`HAMSY_H=22`, `HAMSY_ROLL_H=16` in `26px` tunnels) with zero cross-role bypasses.
+- **Bird Anchor (`bird_rope.ts`) & Fuel Acorn Nut-Jetpack (`fuel_nut.ts`)**: Small bird carries NO ring and NO idle dangling rope (fixed-radius pendulum when grabbed with `[E]`); Acorn Jetpack starts at `0` fuel and uses regrowing Fuel Acorn Nuts.
+- **Stage Kinetic Density & Split-Lane Standard (`1-4`–`1-6`+)**: Never ship bare static floors or empty ladder shafts. Stages `1-4`+ must include live kinetic props (`rollingLogs`, `verticalBirds`, `fallingBlocks`, `trapPlatforms` via `dynamic_kinetics.plugin.ts`) AND at least one **`850–1,350px` Split-Lane Separation Gauntlet** dividing Foxy and Hamsy across upper/lower decks with cross-lane switches.
+- **Scalable Boss Standard (`X-7`, `game/src/boss/`)**: Author bosses via declarative `BossBlueprint` + `state.pluginState.boss` following the **4-Beat Co-op Boss Formula** (Telegraph & Evade -> Role A Expose -> Role B Contraption Strike -> Armor Shed & `banterQueue`), with `arena_hearts` (`3 ♥` + `1.5s` i-frames + `8s` Winded Bubble Partner Tag-Revive, resetting to current phase start on normal wipe) and Solo `Tab`-Swap Decoy plate support.
 
-## Verified State (2026-11-28)
-- **Act 1 (`game/src/levels/act1.ts`) — 3 Stages (`1-1`, `1-2`, `1-3`)**:
-  - `npm.cmd --prefix game run typecheck` (client), `npx.cmd --prefix game tsc -p game/tsconfig.worker.json --noEmit` (worker), & `npm.cmd run typecheck` (root): **PASS (0 errors)**.
-  - `npm.cmd --prefix game run build` (`vite build`): **PASS**.
-  - `game/tests/act1.test.ts`: **5/5 PASS** (level invariants, jump-over-tunnel checks, Dash cannot clear Bird-Rope chasms, Nut-Jetpack fuel exclusivity).
-  - `game/tests/playtester.test.ts`: **3/3 PASS** — Automated Zero-Teleport Playtester beats Stages `1-1`, `1-2`, and `1-3` end-to-end using ONLY real `PlayerInput`s.
-- **Constraint-Based PCG + 2P Jump-Arc Solver Bot (`game/src/pcg/`)**:
-  - Built: `types.ts`, `kinematics.ts` (82% 60Hz jump envelopes, `simulateParabolicArc`, headroom clearance, Lock-and-Key graph, rhythm rules), `generator.ts` (seeded Constructive PCG + Generate-and-Test mutation loop), `solver.ts` (surface discretization, 60Hz trajectory edges, coupled 2P Lock-and-Key BFS/Dijkstra, anti-bypass proofs including `getFoxyReachableWithoutRope` & `uphillPenalty`, headless check).
-  - `game/tests/pcg_solver.test.ts`: **3/3 PASS** (Test 1 solves all 3 Act 1 stages with valid Lock-and-Key, Anti-Bypass, zero clearance violations, and clean headless sim; Test 2 negative proofs PASS; Test 3 multi-seed 5-block PCG loop PASS).
-  - Full `npm.cmd --prefix game test`: **11/11 PASS**.
-- **Orchestrator (`tests/orchestrator.test.ts`)**: **6/6 PASS** (`npm.cmd test`: **17/17 PASS** across 4 test files); `agent/nodes.ts` and `agent/run.ts` wired to run full Tier 0 (`typecheck` + PCG Solver + Zero-Teleport Playtester).
+## Verified State (2026-11-29)
+- `npm.cmd run verify`: **PASS** (`0` typecheck errors across root/game/worker, **51/51** tests passing across 10 suites, clean `vite build` transforming 40 modules into `dist/`).
+- **Completed**:
+  - **Milestones A–D**: Modular Registry & `SaveStore`, iOS Landscape Gate + Safe-Area HUD + Slide D-Pad + PWA, Room-Only Draggable Transparent Live Chat + `15Hz` delta netcode.
+  - **Core Plugin Seams**: `MechanicPlugin` extended with `getSolids`, `onPlayerHazardHit`, `renderHud`, plus `hurtPlayer` & `enqueueBanter` on `MechanicPluginStepContext`, `stageKind` on `StageModule`/`LevelDef`/`GameState`, and sequential `state.banterQueue` playback + 2-line wrapped banter bubble (`plugin_seams.test.ts` 6/6).
+  - **Milestone D2 (`dynamic_kinetics.plugin.ts` & `1-4`–`1-6` Overhaul)**: Built `dynamic_kinetics.plugin.ts` (`rollingLogs` with `26px` Hamsy shelters, `verticalBirds` `hazard` + `anchor_bob`, `fallingBlocks`, `trapPlatforms` `heavy_drop`/`timed_flip`, solver edges) and overhauled `1-4` (`4000×760`, `1,180px` split aqueduct), `1-5` (`3120×1360`, `1,328px` split belfry column + kinetic switchbacks), and `1-6` (`3920×1320`, `1,200px+` split sky-dock finale) (`dynamic_kinetics.test.ts` 6/6, `solveCoopLevel` + `verifyGeneratedLevelHeadless` passing).
+  - **Milestone E (Scalable Boss Engine & Stage `1-7`)**: Built `game/src/boss/{types,registry,contraptions,fsm,plugin,boss_verifier}.ts`, `corvus_doppelganger.boss.ts`, and `1-7.stage.ts` (`1440×760`, 3 co-op phases, `arena_hearts` + `8.0s` Winded Bubble revive, Solo `Tab`-Swap Decoy Phase 3, HUD glitch reveal, progressive sprite damage, post-defeat Real Baron Corvus gramophone twist, `+5` Sunseeds, `boss-exit-seal` unlock), plus `world_2_gearworks` manifest & locked **Act 2: Grand Gearworks** home screen teaser card (`boss_engine.test.ts` 6/6, `boss_act1.test.ts` 4/4, `content_registry.test.ts` 4/4).
 
-## Next Milestone (Start Here in Fresh Session)
-1. **Choose next track with user**:
-   - **Cloudflare Workers Free Deploy**: `npm.cmd --prefix game run cf:deploy` (`game/wrangler.jsonc`, `game/worker/index.ts`).
-   - **Act 2 (Grand Gearworks)**: Generate and verify Act 2 stages using the PCG + 2P Jump-Arc Solver pipeline (`game/src/pcg/`).
+## Active Next Milestones
+- **Playtest & Cloudflare Deploy Verification**: Deploy updated `dist/` + `game/worker/` (`wrangler deploy` / `wrangler dev`) for live desktop + mobile 2P co-op verification of `1-4`–`1-7`.
+- **Act 2: Grand Gearworks**: Implement Act 2 ThemePack, new Act 2 `MechanicPlugin` tools (e.g., Magnet-Collar, Repulsor, Bounce-Sap), `2-1`–`2-7` stages, and Act 2 `BossBlueprint` using `game/src/boss/`.
 
 ## Key Files
-- `game/src/pcg/`: `types.ts`, `kinematics.ts`, `generator.ts`, `solver.ts`
-- `game/src/props/`: `bird_rope.ts`, `wheel_lock.ts`, `fuel_nut.ts`, `mechanisms.ts`
-- `game/src/`: `engine.ts`, `levels/act1.ts`, `playtester.ts`, `level_validator.ts`, `assets.ts`, `renderer.ts`
-- `game/tests/`: `act1.test.ts`, `playtester.test.ts`, `pcg_solver.test.ts`
-- `agent/`: `config.ts`, `guardrails.ts`, `sqlite_store.ts`, `models.ts`, `nodes.ts`, `graph.ts`, `run.ts`
-- `.agents/skills/milestone-handoff/SKILL.md`, `workflows/pev_milestone.py`
+- `design/act1_kinetics_and_boss_plan.md`, `.agent/rules/hamsy-foxy-workflow.md`, `.agents/skills/milestone-handoff/SKILL.md`
+- `game/src/content/`: `schema.ts`, `registry.ts`, `worlds/act1_courtyard/{world.manifest,courtyard.theme}.ts`, `worlds/act1_courtyard/stages/1-{1..7}.stage.ts`, `worlds/act1_courtyard/bosses/corvus_doppelganger.boss.ts`, `worlds/act2_gearworks/world.manifest.ts`
+- `game/src/boss/`: `types.ts`, `registry.ts`, `contraptions.ts`, `fsm.ts`, `plugin.ts`, `boss_verifier.ts`
+- `game/src/props/`: `plugin.ts`, `dynamic_kinetics.plugin.ts`, `bird_rope.ts`, `fuel_nut.ts`, `mechanisms.ts`, `wheel_lock.ts`
+- `game/src/`: `types.ts`, `engine.ts`, `assets.ts`, `renderer.ts`, `audio.ts`, `net.ts`, `main.ts`, `pcg/{types,kinematics,generator,solver}.ts`
