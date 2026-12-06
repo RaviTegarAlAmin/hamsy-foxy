@@ -10,9 +10,6 @@ on:
 jobs:
   verify-and-deploy:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: game
 
     steps:
       - name: Checkout
@@ -23,21 +20,12 @@ jobs:
         with:
           node-version: "24"
           cache: "npm"
-          cache-dependency-path: game/package-lock.json
 
-      - name: Install game dependencies
+      - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck client & worker
-        run: |
-          npm run typecheck
-          npx tsc -p tsconfig.worker.json --noEmit
-
-      - name: Run game test suite (Act 1 + Playtester + PCG Solver)
-        run: npm test
-
-      - name: Build static assets
-        run: npm run build
+      - name: Verify (Typecheck, Test, Build)
+        run: npm run verify
 
       - name: Deploy to Cloudflare Workers
         if: github.event_name != 'pull_request'
@@ -45,4 +33,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: game
+          workingDirectory: packages/server-edge

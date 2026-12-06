@@ -1,0 +1,20 @@
+{
+  "name": "@hamsy/client-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@hamsy/protocol": "*",
+    "@hamsy/engine": "*",
+    "@hamsy/content": "*",
+    "@hamsy/verifier": "*"
+  },
+  "devDependencies": {
+    "vite": "^6.2.2",
+    "typescript": "^5.8.2"
+  }
+}

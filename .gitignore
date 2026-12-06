@@ -1,7 +1,10 @@
 # Dependencies & build outputs
 node_modules/
 dist/
-game/dist/
+dist-types/
+*.tsbuildinfo
+packages/*/dist/
+packages/*/dist-types/
 
 # Secrets & environment variables
 .env

@@ -3,27 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Minimalistic PEV LangGraph.js orchestrator + 2-player 2D platformer hosted on Cloudflare Workers",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -b && tsc --noEmit",
     "test": "vitest run",
+    "build": "npm --workspace @hamsy/client-web run build",
     "cost:trace": "node scripts/cost-trace.mjs",
     "handoff:check": "node scripts/handoff-check.mjs",
-    "verify": "npm run typecheck && npm --prefix game run typecheck && npx --prefix game tsc -p game/tsconfig.worker.json --noEmit && npm test && npm --prefix game run build",
-    "agent": "tsx agent/run.ts",
-    "agent:status": "tsx agent/run.ts status",
-    "agent:stop": "tsx agent/run.ts stop",
-    "agent:clear-stop": "tsx agent/run.ts clear-stop",
-    "agent:reset-breaker": "tsx agent/run.ts reset-breaker"
-  },
-  "dependencies": {
-    "@langchain/core": "^0.3.42",
-    "@langchain/langgraph": "^0.2.58",
-    "@langchain/langgraph-checkpoint": "^0.0.16"
+    "verify": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.8"
   }

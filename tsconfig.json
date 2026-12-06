@@ -10,5 +10,13 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["agent/**/*.ts", "tests/**/*.ts"]
+  "include": ["tests/**/*.ts"],
+  "references": [
+    { "path": "packages/protocol" },
+    { "path": "packages/engine" },
+    { "path": "packages/content" },
+    { "path": "packages/verifier" },
+    { "path": "packages/client-web" },
+    { "path": "packages/server-edge" }
+  ]
 }
