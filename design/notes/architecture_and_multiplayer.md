@@ -2,27 +2,27 @@
 
 > Lossless domain notes for monorepo layout, Cloudflare Workers Free-Tier Durable Objects, iOS Landscape & Room Chat UI, and Model Routing rules.
 
-## 1. Monorepo `packages/*` Layout
-- Converted via `npm workspaces` with TypeScript composite project references (`tsc -b`).
-- **Packages** (every file strictly `<= 350` LOC):
-  - `@hamsy/protocol`: Zero-dep ES2023 WebSocket packet & `SnapshotDelta` schemas shared 1:1 by client & worker.
-  - `@hamsy/engine`: Pure ES2023 (`lib: ["ES2023"]`, **NO DOM**). Exports canonical `HERO_KINEMATICS` (`FOXY: 30x52`, `HAMSY: 22x22`, `airControl: 4.5`), `getActiveSolids(state)`, `stepGame`, `MechanicPlugin`, and `boss/` runtime.
-  - `@hamsy/content`: Imports `@hamsy/engine` types only. Houses worlds (`act1_courtyard`, `act2_gearworks`) and `props/*.plugin.ts`.
-  - `@hamsy/verifier`: Imports `@hamsy/engine` + `@hamsy/content`. Modularized solver into `surfaces.ts`, `trajectories.ts`, `graph.ts`, `playtester.ts`, and `boss_verifier.ts`.
-  - `@hamsy/client-web`: Browser Vite PWA (`DOM`, `Canvas2D`, `WebAudio`, `touch.ts`, `chat.ts`, `net.ts`).
-  - `@hamsy/server-edge`: Isolated Cloudflare Worker package (`wrangler.jsonc`, worker tests).
-- **Preserved Ops & Scaffolding**: `.agents/hooks*`, `scripts/{cost-trace,handoff-check}.mjs`, and `tests/context_guard_and_trace.test.ts` are fully retained and wired into root `npm.cmd run verify` when deleting legacy `agent/` + `@langchain/*`.
+## 1. Monorepo `packages/*` Layout (Verified H1 — 2026-12-06)
+- Converted via `npm workspaces` with TypeScript composite project references (`tsc -b && tsc --noEmit`).
+- **Packages**:
+  - `@hamsy/protocol` (`packages/protocol`): Zero-dep ES2023 WebSocket packet & `SnapshotDelta` schemas, `ChatMessage`, `sanitizeChatText`, `normalizeRoomCode`, `inputsEqual`, `extractSnapshotDelta`, `applySnapshotDelta`.
+  - `@hamsy/engine` (`packages/engine`): Pure ES2023 (`lib: ["ES2023"]`, **NO DOM**). Exports canonical `HERO_KINEMATICS` (`FOXY: 30x52`, `HAMSY: 22x22`, `airControl: 4.5`), `getActiveSolids(state, who)`, `kinematics.ts`, `stepGame` (split into 8 `engine/*.ts` modules all `<= 256` LOC), `MechanicPlugin` (with pure structural `Canvas2DLike`/`OffscreenCanvasLike`), pure `content/registry.ts`, and `boss/` runtime.
+  - `@hamsy/content` (`packages/content`): Imports `@hamsy/engine` only. Houses `worlds/act1_courtyard`, `worlds/act2_gearworks`, `props/dynamic_kinetics.plugin.ts`, and `register_all.ts`.
+  - `@hamsy/verifier` (`packages/verifier`): Imports `@hamsy/engine` + `@hamsy/content`. Modularized `solver.ts` into 9 `<= 321` LOC modules (`surfaces.ts`, `trajectories.ts`, `trajectories_jump.ts`, `trajectories_coop.ts`, `trajectories_rope.ts`, `graph.ts`, `graph_search.ts`, `solver_verify.ts`, `solver.ts`) plus `playtester.ts`, `boss_verifier.ts`, and 8 test suites (54 tests).
+  - `@hamsy/client-web` (`packages/client-web`): Browser Vite PWA (`DOM`, `Canvas2D`, `WebAudio`, `touch.ts`, `chat.ts` 332 LOC, `chat_layout.ts` 270 LOC, `net.ts` 330 LOC) + `net_chat.test.ts` & `chat_layout.test.ts` (6 tests).
+  - `@hamsy/server-edge` (`packages/server-edge`): Isolated Cloudflare Worker (`wrangler.jsonc` pointing to `../client-web/dist`, `src/index.ts` 344 LOC) + `worker_room.test.ts` (4 tests).
+- **Preserved Ops & Scaffolding**: `.agents/hooks*`, `scripts/{cost-trace,handoff-check}.mjs`, and `tests/context_guard_and_trace.test.ts` (5 tests) are fully retained and wired into root `npm.cmd run verify` (`12` suites / `69` tests PASS).
 
-## 2. Cloudflare Workers & `partyserver` Realtime
-- **Runtime**: Cloudflare Workers Free Tier (`game/wrangler.jsonc`, `game/worker/index.ts`) with SQLite `GameRoom` Durable Object and Hibernatable WebSockets.
-- **Protocol**: `partyserver` + `@hamsy/protocol` providing zero-idle billing (`0` active RAM when idle), `20:1` message discounting, SQLite 20-message room chat history, and `15Hz` `SnapshotDelta` synchronization (including `state.pluginState`).
+## 2. Cloudflare Workers & `partyserver` Realtime (Verified H2 — 2026-12-06)
+- **Runtime**: Cloudflare Workers Free Tier (`packages/server-edge/wrangler.jsonc`, `packages/server-edge/src/index.ts`) with `GameRoom extends Server<Env>` (`partyserver`, `static options = { hibernate: true }`) and SQLite-backed Hibernatable WebSockets.
+- **Protocol**: `@hamsy/protocol` + dual Worker routing (`/api/room/:code/ws` and `/parties/game-rooms/:code` via `routePartykitRequest`, falling back to `env.ASSETS`). Zero-idle billing (`0` active RAM when idle), `20:1` message discounting, SQLite 20-message `chat_log`, 4 msgs / 5s rate limit, 30-min alarm TTL + empty-room cleanup, `15Hz` `SnapshotDelta` sync (`state.pluginState`), and client auto-reconnect with exponential backoff + `sync_req`.
 - **Storage**: Zero-login (`localStorage` `SaveStore` only).
 
-## 3. iOS Landscape Safe-Area & Split Room Chat UI
+## 3. iOS Landscape Safe-Area & Split Room Chat UI (Verified H3 — 2026-12-06)
 - **PWA & Touch**: iOS landscape safe-area inset clamping with Slide D-Pad (`touch.ts`) and zero mobile control overlap.
-- **Split Room Chat UI (`chat.ts`)**:
-  - `#room-chat-root`: Top message feed window with header (`ROOM XXXX`, opacity control `90%/55%/25%` in `SaveStore`, collapse pill). Draggable, independent of input.
-  - `#room-chat-dock`: Bottom chat input dock. Placed between `#game-canvas` and `.footer-bar` on desktop. On mobile/iOS landscape, bounded strictly via `ResizeObserver` + `visualViewport` inside `[dpad.right + 10px, actions.left - 10px]` with `0px` mobile control overlap.
+- **Split Room Chat UI (`chat.ts` + `chat_layout.ts` + `index.html`)**:
+  - `#room-chat-root`: Top message feed window with header (`ROOM XXXX`, opacity cycle `90% / 55% / 25%` persisted in `SaveStore`, collapse pill `—`) + `.room-chat-log`. Never contains `<form>`. Defaults to top-center (`bounds.top + 8px`), freely draggable.
+  - `#room-chat-dock`: Bottom chat input dock. Placed directly between `#game-canvas` and `.footer-bar` on desktop. On mobile/iOS landscape (`pointer-events: auto`, `bottom: max(10px, env(safe-area-inset-bottom))`), clamped strictly via `ResizeObserver` + `visualViewport` inside `[dpad.right + 10px, actions.left - 10px]` with `0px` overlap across `568×320`, `667×375`, and `852×393` viewports, plus compact `[💬 Chat]` pill fallback (`availableWidth < 150px`) expanding above iOS virtual keyboard on focus.
 
 ## 4. Model ID Routing Table & Context Guard / Cost Trace / Handoff
 - **Routing Table**:

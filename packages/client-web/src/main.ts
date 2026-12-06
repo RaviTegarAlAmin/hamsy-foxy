@@ -67,6 +67,7 @@ const btnMute = document.getElementById("btn-mute") as HTMLButtonElement;
 const btnTouchToggle = document.getElementById("btn-touch-toggle") as HTMLButtonElement;
 const touchRoot = document.getElementById("touch-controls") as HTMLElement;
 const roomChatRoot = document.getElementById("room-chat-root") as HTMLElement;
+const roomChatDock = document.getElementById("room-chat-dock") as HTMLElement;
 const inGameStageButtonsEl = document.getElementById("in-game-stage-buttons") as HTMLElement;
 const topBarEl = document.getElementById("top-bar") as HTMLElement;
 const btnMobileMenu = document.getElementById("btn-mobile-menu") as HTMLButtonElement;
@@ -274,7 +275,10 @@ function returnHome(): void {
 
 const roomChat = new RoomChatWidget({
   root: roomChatRoot,
-  inputSlot: document.getElementById("room-chat-input-slot"),
+  dock: roomChatDock,
+  touchControls: touchRoot,
+  touchDpad: touchRoot.querySelector<HTMLElement>(".touch-dpad"),
+  touchActions: touchRoot.querySelector<HTMLElement>(".touch-actions"),
   saveStore: defaultSaveStore,
   onSend: (text) => {
     roomClient.sendChat(text);

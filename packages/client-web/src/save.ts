@@ -12,12 +12,14 @@ export interface StageSaveRecord {
   clearedAt: number;
 }
 
+export const CHAT_OPACITY_STEPS = [0.9, 0.55, 0.25] as const;
+
 export interface ChatBubblePrefs {
   /** Normalized or pixel viewport X (-1 means auto-anchor to safe top/bottom corner) */
   x: number;
   /** Viewport Y (-1 means auto-anchor) */
   y: number;
-  /** One of 0.9, 0.45, 0.2 */
+  /** One of 0.9, 0.55, 0.25 */
   opacity: number;
   collapsed: boolean;
 }
@@ -104,7 +106,8 @@ export class SaveStore {
               : -1,
           opacity:
             typeof parsed.chatBubble?.opacity === "number" &&
-            [0.9, 0.45, 0.2].includes(parsed.chatBubble.opacity)
+            ((CHAT_OPACITY_STEPS as readonly number[]).includes(parsed.chatBubble.opacity) ||
+              [0.45, 0.2].includes(parsed.chatBubble.opacity))
               ? parsed.chatBubble.opacity
               : 0.9,
           collapsed: Boolean(parsed.chatBubble?.collapsed),

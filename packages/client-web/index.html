@@ -710,6 +710,12 @@
         .touch-actions [data-touch-action="ability3"] {
           transform: translateY(-6px);
         }
+        .room-chat-dock {
+          position: fixed;
+          z-index: 35;
+          bottom: max(10px, env(safe-area-inset-bottom));
+          pointer-events: auto;
+        }
       }
 
       /* ---------------- ROOM-ONLY FLOATING CHAT BUBBLE ---------------- */
@@ -833,10 +839,53 @@
         color: var(--coral);
         font-size: 11px;
       }
-      .room-chat-input-slot {
-        flex: 1;
-        min-width: 120px;
-        max-width: 320px;
+      .room-chat-dock {
+        width: 100%;
+        background: var(--panel);
+        border: 1px solid #354652;
+        border-radius: 8px;
+        padding: 6px 8px;
+        pointer-events: auto;
+      }
+      .room-chat-dock.is-mobile-dock {
+        position: fixed;
+        z-index: 35;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        width: auto;
+        padding: 4px 6px;
+        background: rgba(16, 24, 32, 0.88);
+        border: 1px solid rgba(60, 199, 178, 0.6);
+        backdrop-filter: blur(6px);
+        pointer-events: auto;
+      }
+      .room-chat-dock.is-mobile-dock.is-pill {
+        padding: 0;
+        border: none;
+        background: transparent;
+        backdrop-filter: none;
+      }
+      .room-chat-dock.is-mobile-dock.is-expanded {
+        z-index: 65;
+        background: rgba(14, 22, 29, 0.96);
+        border-color: var(--teal);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+      }
+      .room-chat-dock-pill {
+        width: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 6px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(60, 199, 178, 0.7);
+        background: rgba(16, 24, 32, 0.88);
+        color: var(--teal);
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        pointer-events: auto;
       }
       .room-chat-form {
         display: flex;
@@ -844,7 +893,7 @@
         padding: 4px 6px;
         border-top: 1px solid #2e404d;
       }
-      .room-chat-input-slot .room-chat-form {
+      .room-chat-dock .room-chat-form {
         padding: 0;
         border-top: none;
       }
@@ -980,14 +1029,16 @@
 
       <canvas id="game-canvas"></canvas>
 
-      <!-- ROOM-ONLY DRAGGABLE CHAT BUBBLE (strictly hidden outside active online rooms) -->
+      <!-- ROOM-ONLY BOTTOM CHAT INPUT DOCK (desktop: between canvas & footer-bar; mobile: clamped between controls) -->
+      <div id="room-chat-dock" class="room-chat-dock hidden"></div>
+
+      <!-- ROOM-ONLY TOP MESSAGE FEED WINDOW (strictly hidden outside active online rooms) -->
       <div id="room-chat-root" class="hidden"></div>
 
       <!-- MOBILE TOUCH GAMEPAD -->
       <div id="touch-controls" data-role="foxy">
         <div class="touch-meta">
           <button id="touch-role-toggle" type="button">CONTROLLING: FOXY ⇄</button>
-          <div id="room-chat-input-slot" class="room-chat-input-slot hidden"></div>
           <button id="touch-reset" type="button">↺ Reset Stage</button>
         </div>
         <div class="touch-pad-row">

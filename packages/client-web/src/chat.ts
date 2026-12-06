@@ -1,29 +1,35 @@
+import {
+  DOCK_DEFAULT_BAR_HEIGHT, DOCK_DEFAULT_PILL_HEIGHT, type MobileDockLayout,
+  computeFeedPosition, computeMobileDockLayout, computeSafeBounds, nextChatOpacity,
+  normalizeChatOpacity, readRectLike, readViewportMetrics,
+} from "./chat_layout.js";
 import type { ChatMessage } from "./net.js";
 import type { SaveStore } from "./save.js";
 
-const OPACITY_STEPS = [0.9, 0.45, 0.2] as const;
-
 export interface RoomChatOptions {
   root: HTMLElement;
-  inputSlot?: HTMLElement | null;
+  dock: HTMLElement;
+  touchControls?: HTMLElement | null;
+  touchDpad?: HTMLElement | null;
+  touchActions?: HTMLElement | null;
   saveStore: SaveStore;
   onSend: (text: string) => void;
   onInputFocusChange?: (focused: boolean) => void;
 }
 
+const el = <K extends keyof HTMLElementTagNameMap>(
+  tag: K, className: string, text?: string, props?: Partial<HTMLElementTagNameMap[K]>,
+): HTMLElementTagNameMap[K] =>
+  Object.assign(document.createElement(tag), { className, ...(text !== undefined ? { textContent: text } : {}), ...props });
+
 /**
- * Room-only, draggable, transparency-adjustable floating live chat widget.
- * Strictly hidden and cleared unless connected to an active online room.
- * Renders all user messages strictly via `textContent` (XSS-safe) and adapts to
- * mobile virtual keyboards via `window.visualViewport`.
+ * Room-only 2-component Split Chat UI:
+ * 1) `#room-chat-root` — draggable, opacity-adjustable top message feed window (no form).
+ * 2) `#room-chat-dock` — bottom input dock (desktop: above footer-bar; mobile: clamped between
+ *    `.touch-dpad` and `.touch-actions` with narrow-corridor pill + keyboard expansion).
  */
 export class RoomChatWidget {
-  private readonly root: HTMLElement;
-  private readonly inputSlot: HTMLElement | null;
-  private readonly saveStore: SaveStore;
-  private readonly onSend: (text: string) => void;
-  private readonly onInputFocusChange?: (focused: boolean) => void;
-
+  private readonly opts: RoomChatOptions;
   private readonly pillBtn: HTMLButtonElement;
   private readonly pillUnreadEl: HTMLSpanElement;
   private readonly panelEl: HTMLElement;
@@ -32,10 +38,10 @@ export class RoomChatWidget {
   private readonly alphaBtn: HTMLButtonElement;
   private readonly collapseBtn: HTMLButtonElement;
   private readonly logEl: HTMLElement;
+  private readonly dockPillBtn: HTMLButtonElement;
   private readonly formEl: HTMLFormElement;
   private readonly inputEl: HTMLInputElement;
   private readonly sendBtn: HTMLButtonElement;
-
   private active = false;
   private collapsed = false;
   private opacity = 0.9;
@@ -43,119 +49,73 @@ export class RoomChatWidget {
   private posY = -1;
   private unreadCount = 0;
   private inputFocused = false;
-  private seenIds = new Set<number>();
+  private dockExpanded = false;
+  private lastMobileLayout: MobileDockLayout | null = null;
+  private readonly seenIds = new Set<number>();
   private readonly cleanups: Array<() => void> = [];
 
   constructor(opts: RoomChatOptions) {
-    this.root = opts.root;
-    this.inputSlot = opts.inputSlot ?? null;
-    this.saveStore = opts.saveStore;
-    this.onSend = opts.onSend;
-    this.onInputFocusChange = opts.onInputFocusChange;
-
-    const prefs = this.saveStore.getChatBubblePrefs();
+    this.opts = opts;
+    const prefs = opts.saveStore.getChatBubblePrefs();
     this.posX = prefs.x;
     this.posY = prefs.y;
-    this.opacity = OPACITY_STEPS.includes(prefs.opacity as 0.9 | 0.45 | 0.2)
-      ? prefs.opacity
-      : 0.9;
+    this.opacity = normalizeChatOpacity(prefs.opacity);
     this.collapsed = prefs.collapsed;
+    opts.root.classList.add("room-chat-root", "hidden");
+    opts.dock.classList.add("room-chat-dock", "hidden");
 
-    this.root.classList.add("room-chat-root", "hidden");
-
-    // Collapsed pill
-    this.pillBtn = document.createElement("button");
-    this.pillBtn.type = "button";
-    this.pillBtn.className = "room-chat-pill hidden";
-    this.pillBtn.title = "Open room chat (drag to move)";
-    const iconSpan = document.createElement("span");
-    iconSpan.textContent = "💬";
-    this.pillUnreadEl = document.createElement("span");
-    this.pillUnreadEl.className = "room-chat-unread hidden";
-    this.pillUnreadEl.textContent = "0";
-    this.pillBtn.append(iconSpan, this.pillUnreadEl);
-
-    // Expanded panel
-    this.panelEl = document.createElement("div");
-    this.panelEl.className = "room-chat-panel";
-
-    this.headerEl = document.createElement("div");
-    this.headerEl.className = "room-chat-header";
-    this.titleEl = document.createElement("span");
-    this.titleEl.className = "room-chat-title";
-    this.titleEl.textContent = "ROOM CHAT";
-
-    const actionsWrap = document.createElement("div");
-    actionsWrap.className = "room-chat-header-actions";
-
-    this.alphaBtn = document.createElement("button");
-    this.alphaBtn.type = "button";
-    this.alphaBtn.className = "room-chat-icon-btn";
-    this.alphaBtn.title = "Cycle chat transparency (90% / 45% / 20%)";
-
-    this.collapseBtn = document.createElement("button");
-    this.collapseBtn.type = "button";
-    this.collapseBtn.className = "room-chat-icon-btn";
-    this.collapseBtn.title = "Collapse chat to pill";
-    this.collapseBtn.textContent = "—";
-
+    // Component 1: Top message feed window (header + log only, never contains <form>)
+    this.pillUnreadEl = el("span", "room-chat-unread hidden", "0");
+    this.pillBtn = el("button", "room-chat-pill hidden", undefined, { type: "button", title: "Open room chat (drag to move)" });
+    this.pillBtn.append(el("span", "", "💬"), this.pillUnreadEl);
+    this.panelEl = el("div", "room-chat-panel");
+    this.headerEl = el("div", "room-chat-header");
+    this.titleEl = el("span", "room-chat-title", "ROOM CHAT");
+    this.alphaBtn = el("button", "room-chat-icon-btn", undefined, { type: "button", title: "Cycle chat transparency (90% / 55% / 25%)" });
+    this.collapseBtn = el("button", "room-chat-icon-btn", "—", { type: "button", title: "Collapse chat to pill" });
+    const actionsWrap = el("div", "room-chat-header-actions");
     actionsWrap.append(this.alphaBtn, this.collapseBtn);
     this.headerEl.append(this.titleEl, actionsWrap);
-
-    this.logEl = document.createElement("div");
-    this.logEl.className = "room-chat-log";
+    this.logEl = el("div", "room-chat-log");
     this.logEl.setAttribute("aria-live", "polite");
+    this.panelEl.append(this.headerEl, this.logEl);
+    opts.root.append(this.pillBtn, this.panelEl);
 
-    this.formEl = document.createElement("form");
-    this.formEl.className = "room-chat-form";
-    this.inputEl = document.createElement("input");
-    this.inputEl.type = "text";
-    this.inputEl.className = "room-chat-input";
-    this.inputEl.maxLength = 140;
-    this.inputEl.autocomplete = "off";
-    this.inputEl.spellcheck = false;
-    this.inputEl.placeholder = "Chat (140 chars)...";
+    // Component 2: Bottom chat input dock (pill fallback + form)
+    this.dockPillBtn = el("button", "room-chat-dock-pill hidden", "💬 Chat", { type: "button" });
+    this.formEl = el("form", "room-chat-form");
+    this.inputEl = el("input", "room-chat-input", undefined, {
+      type: "text", maxLength: 140, autocomplete: "off", spellcheck: false, placeholder: "Chat (140 chars)...",
+    });
     this.inputEl.setAttribute("enterkeyhint", "send");
-
-    this.sendBtn = document.createElement("button");
-    this.sendBtn.type = "submit";
-    this.sendBtn.className = "room-chat-send";
-    this.sendBtn.textContent = "Send";
-
+    this.sendBtn = el("button", "room-chat-send", "Send", { type: "submit" });
     this.formEl.append(this.inputEl, this.sendBtn);
-    this.panelEl.append(this.headerEl, this.logEl, this.formEl);
-    this.root.append(this.pillBtn, this.panelEl);
-
+    opts.dock.append(this.dockPillBtn, this.formEl);
     this.bindEvents();
     this.syncUi();
   }
 
-  isTyping(): boolean {
-    return this.active && this.inputFocused;
-  }
+  isTyping(): boolean { return this.active && this.inputFocused; }
+  getLastMobileLayout(): MobileDockLayout | null { return this.lastMobileLayout; }
 
   setRoomActive(active: boolean, roomCode?: string): void {
     this.active = active;
     if (!active) {
       this.inputEl.blur();
       this.inputEl.value = "";
+      this.dockExpanded = false;
+      this.lastMobileLayout = null;
       this.clearMessages();
-      this.root.classList.add("hidden");
-      this.inputSlot?.classList.add("hidden");
+      this.opts.root.classList.add("hidden");
+      this.opts.dock.classList.add("hidden");
+      this.clearDockInlinePosition();
       return;
     }
-
     this.titleEl.textContent = roomCode ? `ROOM ${roomCode}` : "ROOM CHAT";
-    this.root.classList.remove("hidden");
-    if (this.inputSlot && this.inputSlot.parentElement?.offsetParent !== null) {
-      this.inputSlot.classList.remove("hidden");
-      this.inputSlot.appendChild(this.formEl);
-    } else {
-      this.inputSlot?.classList.add("hidden");
-      this.panelEl.appendChild(this.formEl);
-    }
+    this.opts.root.classList.remove("hidden");
+    this.opts.dock.classList.remove("hidden");
     this.syncUi();
-    requestAnimationFrame(() => this.applyClampedPosition());
+    this.scheduleLayout();
   }
 
   clearMessages(): void {
@@ -168,51 +128,20 @@ export class RoomChatWidget {
   setHistory(messages: ChatMessage[]): void {
     if (!this.active) return;
     this.clearMessages();
-    for (const msg of messages) {
-      this.appendMessage(msg, false);
-    }
+    for (const msg of messages) this.appendMessage(msg, false);
   }
 
   appendMessage(msg: ChatMessage, countUnreadIfCollapsed = true): void {
-    if (!this.active) return;
-    if (msg.id > 0 && this.seenIds.has(msg.id)) return;
+    if (!this.active || (msg.id > 0 && this.seenIds.has(msg.id))) return;
     if (msg.id > 0) this.seenIds.add(msg.id);
-
-    const row = document.createElement("div");
-    row.className = `room-chat-msg sender-${msg.sender}`;
-
-    const badge = document.createElement("span");
-    badge.className = "room-chat-sender";
-    badge.textContent = msg.sender === "foxy" ? "FOXY:" : "HAMSY:";
-
-    const body = document.createElement("span");
-    body.className = "room-chat-text";
-    body.textContent = ` ${msg.text}`;
-
-    row.append(badge, body);
-    this.logEl.appendChild(row);
-
-    while (this.logEl.childElementCount > 3) {
-      this.logEl.firstElementChild?.remove();
-    }
-    this.logEl.scrollTop = this.logEl.scrollHeight;
-
-    if (this.collapsed && countUnreadIfCollapsed) {
-      this.unreadCount += 1;
-      this.syncUnreadBadge();
-    }
+    const row = el("div", `room-chat-msg sender-${msg.sender}`);
+    row.append(el("span", "room-chat-sender", msg.sender === "foxy" ? "FOXY:" : "HAMSY:"), el("span", "room-chat-text", ` ${msg.text}`));
+    this.pushLogRow(row);
+    if (this.collapsed && countUnreadIfCollapsed) { this.unreadCount += 1; this.syncUnreadBadge(); }
   }
 
   showSystemNotice(text: string): void {
-    if (!this.active) return;
-    const row = document.createElement("div");
-    row.className = "room-chat-msg sender-system";
-    row.textContent = text;
-    this.logEl.appendChild(row);
-    while (this.logEl.childElementCount > 3) {
-      this.logEl.firstElementChild?.remove();
-    }
-    this.logEl.scrollTop = this.logEl.scrollHeight;
+    if (this.active) this.pushLogRow(el("div", "room-chat-msg sender-system", text));
   }
 
   dispose(): void {
@@ -220,210 +149,184 @@ export class RoomChatWidget {
     this.cleanups.length = 0;
   }
 
+  private pushLogRow(row: HTMLElement): void {
+    this.logEl.appendChild(row);
+    while (this.logEl.childElementCount > 3) this.logEl.firstElementChild?.remove();
+    this.logEl.scrollTop = this.logEl.scrollHeight;
+  }
+
+  private isMobileDockMode(): boolean {
+    const tc = this.opts.touchControls;
+    if (!tc || typeof getComputedStyle !== "function") return false;
+    const cs = getComputedStyle(tc);
+    return cs?.display !== "none" && cs?.position === "fixed";
+  }
+
+  private clearDockInlinePosition(): void {
+    const { dock } = this.opts;
+    dock.classList.remove("is-mobile-dock", "is-pill", "is-expanded");
+    this.dockPillBtn.classList.add("hidden");
+    this.formEl.classList.remove("hidden");
+    dock.style.left = dock.style.top = dock.style.bottom = dock.style.width = "";
+  }
+
   private syncUnreadBadge(): void {
-    if (this.unreadCount > 0) {
-      this.pillUnreadEl.textContent =
-        this.unreadCount > 9 ? "9+" : String(this.unreadCount);
-      this.pillUnreadEl.classList.remove("hidden");
-    } else {
-      this.pillUnreadEl.classList.add("hidden");
-    }
+    const hasUnread = this.unreadCount > 0;
+    this.pillUnreadEl.classList.toggle("hidden", !hasUnread);
+    if (hasUnread) this.pillUnreadEl.textContent = this.unreadCount > 9 ? "9+" : String(this.unreadCount);
   }
 
   private syncUi(): void {
     this.pillBtn.classList.toggle("hidden", !this.collapsed);
     this.panelEl.classList.toggle("hidden", this.collapsed);
-
-    const pct = Math.round(this.opacity * 100);
-    this.alphaBtn.textContent = `◐ ${pct}%`;
-    const effectiveOpacity = this.inputFocused ? 0.96 : this.opacity;
-    this.panelEl.style.opacity = String(effectiveOpacity);
+    this.alphaBtn.textContent = `◐ ${Math.round(this.opacity * 100)}%`;
+    this.panelEl.style.opacity = String(this.opacity);
     this.pillBtn.style.opacity = String(Math.max(0.35, this.opacity));
     this.syncUnreadBadge();
   }
 
-  private getSafeBounds(): {
-    left: number;
-    top: number;
-    right: number;
-    bottom: number;
-  } {
-    const vv = window.visualViewport;
-    const vw = vv ? vv.width : window.innerWidth;
-    const vh = vv ? vv.height : window.innerHeight;
-    const offsetTop = vv ? vv.offsetTop : 0;
-    const offsetLeft = vv ? vv.offsetLeft : 0;
-
-    const cs = getComputedStyle(document.documentElement);
-    const sat = parseFloat(cs.getPropertyValue("--sat")) || 0;
-    const sar = parseFloat(cs.getPropertyValue("--sar")) || 0;
-    const sab = parseFloat(cs.getPropertyValue("--sab")) || 0;
-    const sal = parseFloat(cs.getPropertyValue("--sal")) || 0;
-
-    return {
-      left: offsetLeft + Math.max(8, sal),
-      top: offsetTop + Math.max(8, sat),
-      right: offsetLeft + vw - Math.max(8, sar),
-      bottom: offsetTop + vh - Math.max(8, sab),
-    };
-  }
-
   private applyClampedPosition(): void {
     if (!this.active) return;
-    const bounds = this.getSafeBounds();
-    const rect = this.root.getBoundingClientRect();
+    const bounds = computeSafeBounds(readViewportMetrics());
+    const rect = this.opts.root.getBoundingClientRect();
     const w = Math.max(48, rect.width || (this.collapsed ? 64 : 250));
-    const h = Math.max(36, rect.height || (this.collapsed ? 40 : 170));
+    const h = Math.max(36, rect.height || (this.collapsed ? 40 : 120));
+    const pos = computeFeedPosition(bounds, w, h, this.posX, this.posY);
+    if (this.posX < 0 || this.posY < 0) { this.posX = pos.x; this.posY = pos.y; }
+    this.opts.root.style.left = `${pos.x}px`;
+    this.opts.root.style.top = `${pos.y}px`;
+  }
 
-    if (this.posX < 0 || this.posY < 0) {
-      this.posX = bounds.left + (bounds.right - bounds.left - w) / 2;
-      this.posY = bounds.top + 8;
+  private applyDockLayout(): void {
+    if (!this.active) return;
+    if (!this.isMobileDockMode()) { this.lastMobileLayout = null; this.clearDockInlinePosition(); return; }
+    const { dock, touchControls, touchDpad, touchActions } = this.opts;
+    const vp = readViewportMetrics();
+    const fallbackH = this.dockExpanded || this.inputFocused ? DOCK_DEFAULT_BAR_HEIGHT : DOCK_DEFAULT_PILL_HEIGHT;
+    const layout = computeMobileDockLayout({
+      viewport: vp,
+      layoutHeight: typeof window !== "undefined" ? window.innerHeight : vp.height,
+      dpadRect: readRectLike(touchDpad ?? touchControls?.querySelector<HTMLElement>(".touch-dpad")),
+      actionsRect: readRectLike(touchActions ?? touchControls?.querySelector<HTMLElement>(".touch-actions")),
+      dockHeight: Math.max(28, dock.getBoundingClientRect().height || fallbackH),
+      inputFocused: this.inputFocused,
+      expanded: this.dockExpanded,
+    });
+    this.lastMobileLayout = layout;
+    dock.classList.add("is-mobile-dock");
+    dock.classList.toggle("is-pill", layout.mode === "pill");
+    dock.classList.toggle("is-expanded", layout.mode === "expanded");
+    this.dockPillBtn.classList.toggle("hidden", layout.mode !== "pill");
+    this.formEl.classList.toggle("hidden", layout.mode === "pill");
+    dock.style.left = `${layout.left}px`;
+    dock.style.width = `${layout.width}px`;
+    dock.style.top = layout.useTopPosition ? `${layout.top}px` : "auto";
+    dock.style.bottom = layout.useTopPosition ? "auto" : `${layout.bottom}px`;
+  }
+
+  private scheduleLayout(): void {
+    this.applyClampedPosition();
+    this.applyDockLayout();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => { this.applyClampedPosition(); this.applyDockLayout(); });
     }
+  }
 
-    const maxX = Math.max(bounds.left, bounds.right - w);
-    const maxY = Math.max(bounds.top, bounds.bottom - h);
-    const clampedX = Math.max(bounds.left, Math.min(maxX, this.posX));
-    const clampedY = Math.max(bounds.top, Math.min(maxY, this.posY));
-
-    this.root.style.left = `${Math.round(clampedX)}px`;
-    this.root.style.top = `${Math.round(clampedY)}px`;
+  private listen(target: EventTarget, type: string, fn: EventListener): void {
+    target.addEventListener(type, fn);
+    this.cleanups.push(() => target.removeEventListener(type, fn));
   }
 
   private bindEvents(): void {
-    const onAlphaClick = (e: Event) => {
+    this.listen(this.alphaBtn, "click", (e) => {
       e.stopPropagation();
-      const idx = OPACITY_STEPS.indexOf(this.opacity as 0.9 | 0.45 | 0.2);
-      this.opacity = OPACITY_STEPS[(idx + 1) % OPACITY_STEPS.length];
-      this.saveStore.setChatBubblePrefs({ opacity: this.opacity });
+      this.opacity = nextChatOpacity(this.opacity);
+      this.opts.saveStore.setChatBubblePrefs({ opacity: this.opacity });
       this.syncUi();
-    };
-    this.alphaBtn.addEventListener("click", onAlphaClick);
-    this.cleanups.push(() =>
-      this.alphaBtn.removeEventListener("click", onAlphaClick),
-    );
-
-    const onCollapseClick = (e: Event) => {
+    });
+    this.listen(this.collapseBtn, "click", (e) => {
       e.stopPropagation();
       this.collapsed = true;
-      this.inputEl.blur();
-      this.saveStore.setChatBubblePrefs({ collapsed: true });
+      this.opts.saveStore.setChatBubblePrefs({ collapsed: true });
       this.syncUi();
-      requestAnimationFrame(() => this.applyClampedPosition());
-    };
-    this.collapseBtn.addEventListener("click", onCollapseClick);
-    this.cleanups.push(() =>
-      this.collapseBtn.removeEventListener("click", onCollapseClick),
-    );
-
-    const onFormSubmit = (e: Event) => {
+      this.scheduleLayout();
+    });
+    this.listen(this.dockPillBtn, "click", (e) => {
+      e.stopPropagation();
+      this.dockExpanded = true;
+      this.applyDockLayout();
+      this.inputEl.focus();
+    });
+    this.listen(this.sendBtn, "mousedown", (e) => e.preventDefault());
+    this.listen(this.formEl, "submit", (e) => {
       e.preventDefault();
       const text = this.inputEl.value.trim();
-      if (!text) return;
-      this.onSend(text.slice(0, 140));
-      this.inputEl.value = "";
-    };
-    this.formEl.addEventListener("submit", onFormSubmit);
-    this.cleanups.push(() =>
-      this.formEl.removeEventListener("submit", onFormSubmit),
-    );
-
-    const onInputFocus = () => {
-      this.inputFocused = true;
-      this.onInputFocusChange?.(true);
-      this.syncUi();
-      requestAnimationFrame(() => this.applyClampedPosition());
-    };
-    const onInputBlur = () => {
-      this.inputFocused = false;
-      this.onInputFocusChange?.(false);
-      this.syncUi();
-      requestAnimationFrame(() => this.applyClampedPosition());
-    };
-    this.inputEl.addEventListener("focus", onInputFocus);
-    this.inputEl.addEventListener("blur", onInputBlur);
-    this.cleanups.push(() => {
-      this.inputEl.removeEventListener("focus", onInputFocus);
-      this.inputEl.removeEventListener("blur", onInputBlur);
+      if (text) { this.opts.onSend(text.slice(0, 140)); this.inputEl.value = ""; }
+      if (this.dockExpanded) { this.dockExpanded = false; this.inputEl.blur(); this.applyDockLayout(); }
     });
-
-    // Pointer drag on header bar & collapsed pill (tap opens pill if not dragged)
-    const bindDrag = (handle: HTMLElement, isPill: boolean) => {
-      let dragPointerId: number | null = null;
-      let startX = 0;
-      let startY = 0;
-      let origX = 0;
-      let origY = 0;
-      let moved = false;
-
-      const onDown = (e: PointerEvent) => {
-        if ((e.target as HTMLElement)?.closest(".room-chat-icon-btn")) return;
-        e.preventDefault();
-        dragPointerId = e.pointerId;
-        moved = false;
-        startX = e.clientX;
-        startY = e.clientY;
-        const rect = this.root.getBoundingClientRect();
-        origX = rect.left;
-        origY = rect.top;
-        try {
-          handle.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
-      };
-
-      const onMove = (e: PointerEvent) => {
-        if (dragPointerId !== e.pointerId) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        if (Math.hypot(dx, dy) > 4) moved = true;
-        if (!moved) return;
-        this.posX = origX + dx;
-        this.posY = origY + dy;
-        this.applyClampedPosition();
-      };
-
-      const onUp = (e: PointerEvent) => {
-        if (dragPointerId !== e.pointerId) return;
-        dragPointerId = null;
-        if (moved) {
-          const rect = this.root.getBoundingClientRect();
-          this.posX = rect.left;
-          this.posY = rect.top;
-          this.saveStore.setChatBubblePrefs({ x: this.posX, y: this.posY });
-        } else if (isPill) {
-          this.collapsed = false;
-          this.unreadCount = 0;
-          this.saveStore.setChatBubblePrefs({ collapsed: false });
-          this.syncUi();
-          this.logEl.scrollTop = this.logEl.scrollHeight;
-          requestAnimationFrame(() => this.applyClampedPosition());
-        }
-      };
-
-      handle.addEventListener("pointerdown", onDown);
-      handle.addEventListener("pointermove", onMove);
-      handle.addEventListener("pointerup", onUp);
-      handle.addEventListener("pointercancel", onUp);
-      this.cleanups.push(() => {
-        handle.removeEventListener("pointerdown", onDown);
-        handle.removeEventListener("pointermove", onMove);
-        handle.removeEventListener("pointerup", onUp);
-        handle.removeEventListener("pointercancel", onUp);
-      });
+    const setFocus = (focused: boolean) => {
+      this.inputFocused = focused;
+      if (!focused) this.dockExpanded = false;
+      this.opts.onInputFocusChange?.(focused);
+      this.scheduleLayout();
     };
+    this.listen(this.inputEl, "focus", () => setFocus(true));
+    this.listen(this.inputEl, "blur", () => setFocus(false));
+    this.bindDrag(this.headerEl, false);
+    this.bindDrag(this.pillBtn, true);
 
-    bindDrag(this.headerEl, false);
-    bindDrag(this.pillBtn, true);
+    const onVp = () => { this.applyClampedPosition(); this.applyDockLayout(); };
+    if (typeof window !== "undefined") {
+      this.listen(window, "resize", onVp);
+      if (window.visualViewport) {
+        this.listen(window.visualViewport, "resize", onVp);
+        this.listen(window.visualViewport, "scroll", onVp);
+      }
+    }
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => this.applyDockLayout());
+      const { touchControls, touchDpad, touchActions, dock } = this.opts;
+      for (const n of [touchControls, touchDpad ?? touchControls?.querySelector<HTMLElement>(".touch-dpad"), touchActions ?? touchControls?.querySelector<HTMLElement>(".touch-actions"), dock]) {
+        if (n) ro.observe(n);
+      }
+      this.cleanups.push(() => ro.disconnect());
+    }
+  }
 
-    const onViewportChange = () => this.applyClampedPosition();
-    window.addEventListener("resize", onViewportChange);
-    window.visualViewport?.addEventListener("resize", onViewportChange);
-    window.visualViewport?.addEventListener("scroll", onViewportChange);
-    this.cleanups.push(() => {
-      window.removeEventListener("resize", onViewportChange);
-      window.visualViewport?.removeEventListener("resize", onViewportChange);
-      window.visualViewport?.removeEventListener("scroll", onViewportChange);
+  private bindDrag(handle: HTMLElement, isPill: boolean): void {
+    let dragId: number | null = null, sx = 0, sy = 0, ox = 0, oy = 0, moved = false;
+    this.listen(handle, "pointerdown", (ev) => {
+      const e = ev as PointerEvent;
+      if ((e.target as HTMLElement)?.closest(".room-chat-icon-btn")) return;
+      e.preventDefault();
+      dragId = e.pointerId; moved = false; sx = e.clientX; sy = e.clientY;
+      const r = this.opts.root.getBoundingClientRect();
+      ox = r.left; oy = r.top;
+      try { handle.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
     });
+    this.listen(handle, "pointermove", (ev) => {
+      const e = ev as PointerEvent;
+      if (dragId !== e.pointerId) return;
+      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 4) moved = true;
+      if (!moved) return;
+      this.posX = ox + (e.clientX - sx); this.posY = oy + (e.clientY - sy);
+      this.applyClampedPosition();
+    });
+    const onUp = (ev: Event) => {
+      const e = ev as PointerEvent;
+      if (dragId !== e.pointerId) return;
+      dragId = null;
+      if (moved) {
+        const r = this.opts.root.getBoundingClientRect();
+        this.posX = r.left; this.posY = r.top;
+        this.opts.saveStore.setChatBubblePrefs({ x: this.posX, y: this.posY });
+      } else if (isPill) {
+        this.collapsed = false; this.unreadCount = 0;
+        this.opts.saveStore.setChatBubblePrefs({ collapsed: false });
+        this.syncUi(); this.logEl.scrollTop = this.logEl.scrollHeight; this.scheduleLayout();
+      }
+    };
+    this.listen(handle, "pointerup", onUp);
+    this.listen(handle, "pointercancel", onUp);
   }
 }

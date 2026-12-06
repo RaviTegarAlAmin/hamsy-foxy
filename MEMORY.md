@@ -18,23 +18,20 @@
 - **Scalable Boss Standard (`X-7`, `game/src/boss/`)**: Declarative `BossBlueprint` + `state.pluginState.boss`, 4-Beat Co-op Formula, `arena_hearts`, spring steering, `0.28–0.40s` `stagger_fall`, 4-pose sprites, `80ms` hitstop, `boss_verifier.ts` V2. See `design/notes/boss_and_combat.md`.
 
 ## Verified State (2026-12-06)
-- `npm.cmd run verify` + `npm.cmd run handoff:check`: **PASS** (`0` tsc errors across root/game/worker, **68/68** tests across 11 suites [57 `game` + 6 `orchestrator` + 5 `context_guard_and_trace`], clean `vite build`).
+- `npm.cmd run verify` + `npm.cmd run handoff:check`: **PASS** (`0` tsc errors across all 6 workspace packages + root via `tsc -b`, **69/69** tests across 12 suites [54 `verifier` + 6 `client-web` + 4 `server-edge` + 5 `context_guard_and_trace`], clean `vite build`).
 - **Completed**:
   - **Milestones A–D**: Modular Registry & `SaveStore`, iOS Landscape Safe-Area + Slide D-Pad + PWA, Room-Only Chat + `15Hz` delta netcode, Core Plugin Seams, `dynamic_kinetics.plugin.ts`, and Act 1 `1-4`–`1-6` kinetic gauntlets.
   - **Milestones F1, E & F2**: Solver/engine 60Hz parity (`plugin.getStaticSolids()`, `airControl: 4.5`), universal `playtestLevelClosedLoop` (`1-1`..`1-6` zero teleports), Boss Engine V2 & Stage `1-7` overhaul, and `boss_verifier.ts` V2.
-  - **Milestone I0**: `scripts/cost-trace.mjs` (`npm.cmd run cost:trace`), `.agents/hooks.json` + `.agents/hooks/context-guard.mjs`, `design/notes/*.md`, `scripts/handoff-check.mjs` (`npm.cmd run handoff:check`), skill updates, and `tests/context_guard_and_trace.test.ts`.
+  - **Milestone I0**: `scripts/cost-trace.mjs`, `.agents/hooks.json` + `.agents/hooks/context-guard.mjs`, `design/notes/*.md`, `scripts/handoff-check.mjs`, skill updates, and `tests/context_guard_and_trace.test.ts`.
+  - **Milestones H1 → H2 → H3**: 6-package `npm workspaces` monorepo (`@hamsy/{protocol,engine,content,verifier,client-web,server-edge}`) with `tsc -b`, deleted legacy `agent/*` + `@langchain/*` while preserving hooks/scripts/`context_guard_and_trace.test.ts`, split `engine.ts` (`<=256` LOC/file) & `solver.ts` (`<=321` LOC/file), wired `partyserver` (`hibernate: true`) + `@hamsy/protocol` + auto-reconnect (`worker_room.test.ts`), and built 2-component Split Room Chat UI (`#room-chat-root` top feed + `#room-chat-dock` bottom input, `0px` mobile overlap across `568×320`/`667×375`/`852×393`, `chat_layout.test.ts`).
 
 ## Active Next Milestones (Execute Strictly in Order)
-1. **Milestones H1 → H2 → H3 — Monorepo (`<=350` LOC), `partyserver` & Split Room Chat UI (`design/monorepo_and_realtime_plan.md`)**:
-   - **H1**: `npm workspaces` (`@hamsy/{protocol,engine,content,verifier,client-web,server-edge}`), split `solver.ts`/`engine.ts` `<= 350` LOC, delete legacy `agent/*` + `@langchain/*` while **preserving** `scripts/{cost-trace,handoff-check}.mjs`, `.agents/hooks*`, and `tests/context_guard_and_trace.test.ts` wired into root `npm.cmd run verify`.
-   - **H2**: `partyserver` + `@hamsy/protocol` over Free-Tier Hibernatable DO WebSockets.
-   - **H3**: Split Room Chat UI (`#room-chat-root` top feed + `#room-chat-dock` bottom input with `0px` mobile control overlap).
-2. **Milestones G1 → G2 — Act 2: Grand Gearworks `2-1`–`2-7` (`design/playtester_v2_boss_v2_and_act2_plan.md`)**:
-   - Author `gearworks.theme.ts`, `polarity_gearworks.plugin.ts` (Magnet-Collar `-` + Repulsor Nozzle `+`), stages `2-1`–`2-6` (`playtestLevelClosedLoop`), and Boss `2-7` (*Dynamo Leviathan*) inside `@hamsy/content`.
+1. **Milestones G1 → G2 — Act 2: Grand Gearworks `2-1`–`2-7` (`design/playtester_v2_boss_v2_and_act2_plan.md`)**:
+   - Author `gearworks.theme.ts`, `polarity_gearworks.plugin.ts` (Magnet-Collar `-` + Repulsor Nozzle `+`), stages `2-1`–`2-6` (`playtestLevelClosedLoop`), and Boss `2-7` (*Dynamo Leviathan*) inside `packages/content` (`@hamsy/content`) and verify in `packages/verifier` (`@hamsy/verifier`).
    - Reviewer session: `conversation://7c31723b-71af-4c55-897f-3dcc92a957b6`.
 
 ## Key Files & Domain Notes Index
 - **Plans**: `design/context_guard_and_cost_traces_plan.md`, `design/monorepo_and_realtime_plan.md`, `design/playtester_v2_boss_v2_and_act2_plan.md`
 - **Domain Rolling Notes (`design/notes/`)**: `design/notes/physics_and_solver.md`, `design/notes/boss_and_combat.md`, `design/notes/architecture_and_multiplayer.md`
 - **Ops & Hooks**: `.agents/hooks.json`, `.agents/hooks/context-guard.mjs`, `scripts/cost-trace.mjs`, `scripts/handoff-check.mjs`, `tests/context_guard_and_trace.test.ts`
-- **Code**: `game/src/{engine,playtester,renderer,audio,net,main}.ts`, `game/src/boss/*`, `game/src/props/*`, `game/src/pcg/*`, `game/src/content/*`
+- **Packages**: `packages/{protocol,engine,content,verifier,client-web,server-edge}`

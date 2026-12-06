@@ -1,15 +1,27 @@
-import type { CharacterId, GameState, PlayerInput } from "@hamsy/engine";
+import type { GameState, PlayerInput } from "@hamsy/engine";
+import {
+  type CharacterId,
+  type ChatMessage,
+  type SnapshotDelta as ProtocolSnapshotDelta,
+  applySnapshotDelta,
+  extractSnapshotDelta,
+  inputsEqual,
+  normalizeRoomCode,
+} from "@hamsy/protocol";
+
+export {
+  type ChatMessage,
+  applySnapshotDelta,
+  extractSnapshotDelta,
+  inputsEqual,
+  normalizeRoomCode,
+};
+
+export type SnapshotDelta<
+  TState extends { platforms: unknown; hints: unknown; banter: unknown } = GameState,
+> = ProtocolSnapshotDelta<TState>;
 
 export type NetStatus = "offline" | "connecting" | "connected" | "error";
-
-export interface ChatMessage {
-  id: number;
-  sender: CharacterId;
-  text: string;
-  ts: number;
-}
-
-export type SnapshotDelta = Omit<GameState, "platforms" | "hints" | "banter">;
 
 export interface NetCallbacks {
   onStatus: (status: NetStatus, detail: string) => void;
@@ -23,52 +35,60 @@ export interface NetCallbacks {
   onChatRateLimited?: (retryAfterMs: number) => void;
 }
 
-export function inputsEqual(a: PlayerInput, b: PlayerInput): boolean {
-  return (
-    a.left === b.left &&
-    a.right === b.right &&
-    a.jump === b.jump &&
-    a.ability1 === b.ability1 &&
-    a.ability2 === b.ability2 &&
-    a.ability3 === b.ability3
-  );
+export interface RoomClientOptions {
+  createSocket?: (url: string) => WebSocket;
+  baseReconnectMs?: number;
+  maxReconnectAttempts?: number;
 }
 
-export function extractSnapshotDelta(state: GameState): SnapshotDelta {
-  const { platforms: _p, hints: _h, banter: _b, ...delta } = state;
-  return delta;
+const DEFAULT_RECONNECT_BASE_MS = 500;
+const DEFAULT_MAX_RECONNECT_ATTEMPTS = 5;
+const WS_OPEN_STATE = 1;
+
+function resolveWsUrl(roomCode: string): string {
+  const loc =
+    typeof window !== "undefined"
+      ? window.location
+      : (globalThis as { location?: { protocol?: string; host?: string } }).location;
+  const proto = loc?.protocol === "https:" ? "wss:" : "ws:";
+  const host = loc?.host || "localhost";
+  return `${proto}//${host}/api/room/${roomCode}/ws`;
 }
 
-export function applySnapshotDelta(
-  current: GameState,
-  delta: SnapshotDelta,
-): GameState {
-  return {
-    ...delta,
-    platforms: current.platforms,
-    hints: current.hints,
-    banter: current.banter,
-  };
+function isSocketOpen(ws: WebSocket | null): ws is WebSocket {
+  if (!ws) return false;
+  const openVal = typeof WebSocket !== "undefined" ? WebSocket.OPEN : WS_OPEN_STATE;
+  return ws.readyState === openVal;
 }
 
 /**
- * Lightweight Cloudflare Durable Object WebSocket Room Client.
- * - Host (foxy) runs authoritative physics & broadcasts 15Hz delta snapshots (omitting static stage arrays)
+ * Lightweight Cloudflare Durable Object / PartyServer WebSocket Room Client.
+ * - Host (foxy) runs authoritative physics & broadcasts 15Hz delta snapshots
  * - Guest (hamsy) sends input only on button change + 2Hz heartbeat
- * - Both players share ephemeral room-only live chat
+ * - Auto-reconnects with exponential backoff on unexpected disconnect and requests `sync_req`
  */
 export class RoomClient {
   private ws: WebSocket | null = null;
   role: CharacterId | null = null;
   roomCode = "";
   private readonly cb: NetCallbacks;
+  private readonly createSocket: (url: string) => WebSocket;
+  private readonly baseReconnectMs: number;
+  private readonly maxReconnectAttempts: number;
   private lastSentInput: PlayerInput | null = null;
   private lastInputSentAtMs = 0;
   private lastSentLevelId: string | null = null;
   private pendingFullSnapshot = true;
+  private manualDisconnect = false;
+  private reconnectAttempts = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(cb: NetCallbacks) {
+  constructor(cb: NetCallbacks, options: RoomClientOptions = {}) {
     this.cb = cb;
+    this.createSocket = options.createSocket ?? ((url) => new WebSocket(url));
+    this.baseReconnectMs = options.baseReconnectMs ?? DEFAULT_RECONNECT_BASE_MS;
+    this.maxReconnectAttempts =
+      options.maxReconnectAttempts ?? DEFAULT_MAX_RECONNECT_ATTEMPTS;
   }
 
   private resetSyncState(): void {
@@ -78,106 +98,156 @@ export class RoomClient {
     this.pendingFullSnapshot = true;
   }
 
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
   connect(roomCode: string): void {
     this.disconnect();
-    this.roomCode = roomCode
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "")
-      .slice(0, 8);
+    this.roomCode = normalizeRoomCode(roomCode);
     if (this.roomCode.length < 4) {
       this.cb.onStatus("error", "Room code must be 4-8 alphanumeric chars.");
       return;
     }
 
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${window.location.host}/api/room/${this.roomCode}/ws`;
+    this.manualDisconnect = false;
+    this.reconnectAttempts = 0;
     this.cb.onStatus("connecting", `Joining room ${this.roomCode}...`);
+    this.openSocket(false);
+  }
 
+  private openSocket(isReconnect: boolean): void {
+    const url = resolveWsUrl(this.roomCode);
     try {
-      const ws = new WebSocket(url);
+      const ws = this.createSocket(url);
       this.ws = ws;
 
       ws.addEventListener("open", () => {
+        if (this.ws !== ws) return;
+        this.reconnectAttempts = 0;
         this.resetSyncState();
         this.cb.onStatus("connected", `Connected to room ${this.roomCode}`);
-      });
-
-      ws.addEventListener("message", (ev) => {
-        try {
-          const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
-          if (msg.type === "welcome") {
-            this.role = msg.role as CharacterId;
-            this.pendingFullSnapshot = true;
-            this.cb.onRoleAssigned(this.role, Number(msg.players ?? 1));
-          } else if (msg.type === "peer_joined") {
-            this.pendingFullSnapshot = true;
-            this.cb.onPeerJoined?.(msg.role as CharacterId);
-            this.cb.onStatus(
-              "connected",
-              `Room ${this.roomCode} (${this.role?.toUpperCase()} · Partner joined!)`,
-            );
-          } else if (msg.type === "peer_left") {
-            this.cb.onStatus(
-              "connected",
-              `Room ${this.roomCode} (${this.role?.toUpperCase()} · Waiting for partner)`,
-            );
-          } else if (msg.type === "sync_req") {
-            this.pendingFullSnapshot = true;
-          } else if (msg.type === "input" && msg.payload) {
-            this.cb.onRemoteInput(msg.payload as PlayerInput);
-          } else if (msg.type === "snapshot" && msg.payload) {
-            this.cb.onHostSnapshot(msg.payload as GameState);
-          } else if (msg.type === "snapshot_delta" && msg.payload) {
-            this.cb.onHostSnapshotDelta?.(msg.payload as SnapshotDelta);
-          } else if (msg.type === "chat" && typeof msg.text === "string") {
-            this.cb.onChatMessage?.({
-              id: Number(msg.id ?? 0),
-              sender: msg.sender === "hamsy" ? "hamsy" : "foxy",
-              text: msg.text,
-              ts: Number(msg.ts ?? Date.now()),
-            });
-          } else if (msg.type === "chat_history" && Array.isArray(msg.messages)) {
-            const cleaned: ChatMessage[] = [];
-            for (const row of msg.messages) {
-              if (
-                row &&
-                typeof row === "object" &&
-                typeof (row as Record<string, unknown>).text === "string"
-              ) {
-                const r = row as Record<string, unknown>;
-                cleaned.push({
-                  id: Number(r.id ?? 0),
-                  sender: r.sender === "hamsy" ? "hamsy" : "foxy",
-                  text: String(r.text),
-                  ts: Number(r.ts ?? Date.now()),
-                });
-              }
-            }
-            this.cb.onChatHistory?.(cleaned);
-          } else if (msg.type === "chat_rate_limited") {
-            this.cb.onChatRateLimited?.(Number(msg.retryAfterMs ?? 2000));
-          }
-        } catch {
-          // ignore malformed packet
+        if (isReconnect) {
+          this.requestFullSync();
         }
       });
 
+      ws.addEventListener("message", (ev) => {
+        if (this.ws !== ws) return;
+        this.handleMessage(String((ev as MessageEvent).data));
+      });
+
       ws.addEventListener("close", () => {
-        this.resetSyncState();
-        this.cb.onStatus("offline", "Local 2P mode (disconnected)");
+        if (this.ws !== ws) return;
         this.ws = null;
         this.role = null;
+        this.resetSyncState();
+        if (this.manualDisconnect) {
+          this.cb.onStatus("offline", "Local 2P mode (disconnected)");
+          return;
+        }
+        this.scheduleReconnect();
       });
 
       ws.addEventListener("error", () => {
+        if (this.ws !== ws) return;
         this.cb.onStatus(
           "error",
           "Online room requires Cloudflare Worker (`wrangler dev` or deployed URL). Playing Local 2P.",
         );
       });
     } catch {
-      this.cb.onStatus("error", "WebSocket unavailable — playing Local 2P.");
+      this.ws = null;
+      if (!this.manualDisconnect && isReconnect) {
+        this.scheduleReconnect();
+      } else {
+        this.cb.onStatus("error", "WebSocket unavailable — playing Local 2P.");
+      }
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.manualDisconnect || this.roomCode.length < 4) return;
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      this.cb.onStatus("offline", "Local 2P mode (disconnected)");
+      return;
+    }
+
+    this.reconnectAttempts += 1;
+    const delayMs = this.baseReconnectMs * 2 ** (this.reconnectAttempts - 1);
+    this.cb.onStatus(
+      "connecting",
+      `Reconnecting to room ${this.roomCode} (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`,
+    );
+    this.clearReconnectTimer();
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.manualDisconnect && this.roomCode.length >= 4) {
+        this.openSocket(true);
+      }
+    }, delayMs);
+  }
+
+  private handleMessage(raw: string): void {
+    try {
+      const msg = JSON.parse(raw) as Record<string, unknown>;
+      if (msg.type === "welcome") {
+        this.role = (msg.role ?? msg.character) as CharacterId;
+        this.pendingFullSnapshot = true;
+        this.cb.onRoleAssigned(this.role, Number(msg.players ?? 1));
+      } else if (msg.type === "peer_joined") {
+        this.pendingFullSnapshot = true;
+        this.cb.onPeerJoined?.((msg.role ?? msg.character) as CharacterId);
+        this.cb.onStatus(
+          "connected",
+          `Room ${this.roomCode} (${this.role?.toUpperCase()} · Partner joined!)`,
+        );
+      } else if (msg.type === "peer_left") {
+        this.cb.onStatus(
+          "connected",
+          `Room ${this.roomCode} (${this.role?.toUpperCase()} · Waiting for partner)`,
+        );
+      } else if (msg.type === "sync_req") {
+        this.pendingFullSnapshot = true;
+      } else if (msg.type === "input" && (msg.payload || msg.input)) {
+        this.cb.onRemoteInput((msg.payload ?? msg.input) as PlayerInput);
+      } else if (msg.type === "snapshot" && (msg.payload || msg.state)) {
+        this.cb.onHostSnapshot((msg.payload ?? msg.state) as GameState);
+      } else if (msg.type === "snapshot_delta" && (msg.payload || msg.delta)) {
+        this.cb.onHostSnapshotDelta?.((msg.payload ?? msg.delta) as SnapshotDelta);
+      } else if (msg.type === "chat" && typeof msg.text === "string") {
+        this.cb.onChatMessage?.({
+          id: Number(msg.id ?? 0),
+          sender: msg.sender === "hamsy" ? "hamsy" : "foxy",
+          text: msg.text,
+          ts: Number(msg.ts ?? Date.now()),
+        });
+      } else if (msg.type === "chat_history" && Array.isArray(msg.messages)) {
+        const cleaned: ChatMessage[] = [];
+        for (const row of msg.messages) {
+          if (
+            row &&
+            typeof row === "object" &&
+            typeof (row as Record<string, unknown>).text === "string"
+          ) {
+            const r = row as Record<string, unknown>;
+            cleaned.push({
+              id: Number(r.id ?? 0),
+              sender: r.sender === "hamsy" ? "hamsy" : "foxy",
+              text: String(r.text),
+              ts: Number(r.ts ?? Date.now()),
+            });
+          }
+        }
+        this.cb.onChatHistory?.(cleaned);
+      } else if (msg.type === "chat_rate_limited") {
+        this.cb.onChatRateLimited?.(Number(msg.retryAfterMs ?? 2000));
+      }
+    } catch {
+      // ignore malformed packet
     }
   }
 
@@ -186,7 +256,7 @@ export class RoomClient {
    * Returns true if a packet was actually sent.
    */
   syncGuestInput(input: PlayerInput, nowMs = performance.now()): boolean {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (!isSocketOpen(this.ws)) return false;
     const changed = !this.lastSentInput || !inputsEqual(input, this.lastSentInput);
     const heartbeatDue = nowMs - this.lastInputSentAtMs >= 500;
     if (!changed && !heartbeatDue) return false;
@@ -198,7 +268,7 @@ export class RoomClient {
   }
 
   sendInput(input: PlayerInput): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (isSocketOpen(this.ws)) {
       this.lastSentInput = { ...input };
       this.ws.send(JSON.stringify({ type: "input", payload: input }));
     }
@@ -209,7 +279,7 @@ export class RoomClient {
    * omitting static platforms[], hints[], and banter[].
    */
   sendSnapshot(state: GameState): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (!isSocketOpen(this.ws)) return;
     if (this.pendingFullSnapshot || this.lastSentLevelId !== state.levelId) {
       this.pendingFullSnapshot = false;
       this.lastSentLevelId = state.levelId;
@@ -225,21 +295,25 @@ export class RoomClient {
   }
 
   requestFullSync(): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (isSocketOpen(this.ws)) {
       this.ws.send(JSON.stringify({ type: "sync_req" }));
     }
   }
 
   sendChat(text: string): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (isSocketOpen(this.ws)) {
       this.ws.send(JSON.stringify({ type: "chat", text }));
     }
   }
 
   disconnect(): void {
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
+    this.manualDisconnect = true;
+    this.clearReconnectTimer();
+    this.reconnectAttempts = 0;
+    const active = this.ws;
+    this.ws = null;
+    if (active) {
+      active.close();
     }
     this.role = null;
     this.resetSyncState();
