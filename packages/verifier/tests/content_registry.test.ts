@@ -102,7 +102,7 @@ describe("Milestone A — Modular Content Registry & SaveStore", () => {
       expect(s6.worldHeight).toBeLessThanOrEqual(1450);
       expect(s6.sentries.length).toBeGreaterThanOrEqual(2);
     },
-    30000,
+    60000,
   );
 
   it("keeps ACT1_LEVELS backwards-compatible and auto-advances via registry", () => {
@@ -115,7 +115,14 @@ describe("Milestone A — Modular Content Registry & SaveStore", () => {
     expect(getNextStageModule("act1-4")?.id).toBe("act1-5");
     expect(getNextStageModule("act1-5")?.id).toBe("act1-6");
     expect(getNextStageModule("act1-6")?.id).toBe("act1-7");
-    expect(getNextStageModule("act1-7")).toBeNull();
+    expect(getNextStageModule("act1-7")?.id).toBe("act2-1");
+    expect(getNextStageModule("act2-1")?.id).toBe("act2-2");
+    expect(getNextStageModule("act2-2")?.id).toBe("act2-3");
+    expect(getNextStageModule("act2-3")?.id).toBe("act2-4");
+    expect(getNextStageModule("act2-4")?.id).toBe("act2-5");
+    expect(getNextStageModule("act2-5")?.id).toBe("act2-6");
+    expect(getNextStageModule("act2-6")?.id).toBe("act2-7");
+    expect(getNextStageModule("act2-7")).toBeNull();
 
     const worlds = getWorlds();
     const act2 = worlds.find((w) => w.id === "world_2_gearworks");

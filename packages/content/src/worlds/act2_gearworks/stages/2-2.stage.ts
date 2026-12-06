@@ -11,8 +11,8 @@ const POLARITY_2_2: PolarityGearworksProps = {
     { id: "cog-2-2-b", cx: 1560, cy: 250, orbitR: 38, w: 58, h: 14, speedRad: -1.4, phaseRad: 0.7, count: 1 },
   ],
   steamPistons: [
-    { id: "sp-2-2-a", x: 160, y: 546, w: 38, h: 14, jetHeight: 110, activeSec: 1.4, restSec: 1.6, phaseSec: 0.2, mode: "lift", boostVy: -360 },
-    { id: "sp-2-2-b", x: 2300, y: 526, w: 38, h: 14, jetHeight: 110, activeSec: 1.5, restSec: 1.6, phaseSec: 0.4, mode: "lift", boostVy: -360 },
+    { id: "sp-2-2-a", x: 256, y: 502, w: 38, h: 14, jetHeight: 80, activeSec: 1.4, restSec: 1.6, phaseSec: 0.2, mode: "lift", boostVy: -340 },
+    { id: "sp-2-2-b", x: 2430, y: 526, w: 38, h: 14, jetHeight: 80, activeSec: 1.5, restSec: 1.6, phaseSec: 0.4, mode: "lift", boostVy: -340 },
   ],
   polarityRelays: [
     { id: "rel-2-2-a", x: 690, y: 416, w: 32, h: 32, polarity: "plus", targetId: "conv-2-2-a", kind: "pinwheel", holdSec: 3.0 },

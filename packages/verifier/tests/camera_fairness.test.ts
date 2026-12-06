@@ -21,13 +21,19 @@ import {
   playtestWithHumanJitter,
 } from "../src/index.js";
 
-const ACT1_STANDARD_STAGES = [
+const STANDARD_STAGES = [
   "act1-1",
   "act1-2",
   "act1-3",
   "act1-4",
   "act1-5",
   "act1-6",
+  "act2-1",
+  "act2-2",
+  "act2-3",
+  "act2-4",
+  "act2-5",
+  "act2-6",
 ];
 
 describe("Playtester V3 — Temporal Fairness Judge & Camera Visibility Gate", () => {
@@ -54,7 +60,7 @@ describe("Playtester V3 — Temporal Fairness Judge & Camera Visibility Gate", (
     expect(report.maxUnstableVerticalChain).toBeGreaterThan(1);
   });
 
-  for (const stageId of ACT1_STANDARD_STAGES) {
+  for (const stageId of STANDARD_STAGES) {
     it(`${stageId} passes Playtester V3 Stable-Plate & Temporal Fairness (0 IMPOSSIBLE/BRUTAL, maxUnstableVerticalChain <= 1)`, () => {
       const level = resolveStageLevel(stageId);
       const report = evaluateStageFairness(level);
@@ -67,7 +73,7 @@ describe("Playtester V3 — Temporal Fairness Judge & Camera Visibility Gate", (
     });
   }
 
-  for (const stageId of ACT1_STANDARD_STAGES) {
+  for (const stageId of STANDARD_STAGES) {
     it(
       `${stageId} passes Mode-Smart Co-op Camera Visibility Gate (0 HUD/bottom clip frames across solo, local2p, online)`,
       { timeout: 15000 },

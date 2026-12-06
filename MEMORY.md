@@ -25,17 +25,12 @@
 
 ## Verified State (2026-12-06)
 - **Milestone J1 (COMPLETE & PUSHED to `origin/main`)**: 87/87 tests across 13 suites, Playtester V3 + Mode-Smart Co-op Camera + `1-4`–`1-7` fixed.
-- **Milestones G1 & G2 (IN PROGRESS — Local commits unpushed)**:
-  - **Foundation (`90abfbd`)**: `gearworks.theme.ts` (`GEARWORKS_THEME_ID = "act2_gearworks"`, registered), Hamsy `ability3` (`REPULSOR +` in `touch.ts`, `KeyO`/`Period` in `main.ts`, generalized Act 2 Complete banner in `renderer.ts` + `index.html`), and modular `polarity_gearworks` plugin (`packages/content/src/props/polarity_gearworks/{types,simulation,render_and_solver}.ts`, all `<= 277` LOC, **7/7** `polarity_gearworks.test.ts` PASS).
-  - **Stages `2-1`–`2-3` (in workspace, uncommitted)**: `act2-1` & `act2-3` **PASS 100%** (validate, headless, solver, closed-loop, fairness, camera `solo`/`local2p`/`online`, human jitter). `act2-2` needs 1-line fix: move `sp-2-2-b` `jetHeight: 110` → `80` (`x: 2430`) so `buildPolaritySolverEdges` doesn't emit a fake 180px `"jump"` edge to `plat-15`.
-  - **Boss `2-7` (*Dynamo Leviathan*, in workspace, uncommitted)**: `dynamo_leviathan.boss.ts` (196 LOC) + `2-7.stage.ts` (234 LOC) + `boss_act2.test.ts` (179 LOC) — **4/4 PASS** (`verifyBossEncounterHeadless` V2, post-boss exit walk, `0` HUD/bottom camera clips).
+- **Milestones G1 & G2 (COMPLETE — Local commits unpushed)**:
+  - **Foundation (`90abfbd`)**: `gearworks.theme.ts`, Hamsy `ability3` (`REPULSOR +`), generalized Act 2 Complete banner, and `polarity_gearworks` plugin (`7/7` tests PASS).
+  - **Act 2 Stages `2-1`–`2-6` & Boss `2-7` (*Dynamo Leviathan*)**: All 7 stages + `DYNAMO_LEVIATHAN_BLUEPRINT` wired into `world.manifest.ts` (`unlockRule: { type: "free" }`) & `register_all.ts`. Every stage passes `validateLevelDesign`, `solveCoopLevel`, `playtestLevelClosedLoop`, `evaluateStageFairness` (`maxUnstableVerticalChain <= 1`), `evaluateCameraVisibility` (`solo`/`local2p`/`online`, `0` HUD/bottom clips), `playtestWithHumanJitter`, and `verifyBossEncounterHeadless` V2 (`116/116` tests across `17` suites).
 
-## Active Next Milestones (`design/playtester_v3_fairness_and_act2_plan.md`)
-1. **Finish Milestones G1 & G2 (Act 2 *Grand Gearworks*, NO push mid-build)**:
-   - Apply 1-line `sp-2-2-b` fix in `2-2.stage.ts` and confirm `act2_batch1.test.ts` **3/3 PASS**.
-   - Build & verify Stages `2-4`, `2-5`, `2-6` (`<= 340` LOC/file, flush conveyors `speed <= 65`, `cogPlatforms`/`magnetBlocks` `>= 60px` clear, `steamPistons` `jetHeight <= 80` away from high balconies, split-lane `<= 300px`, permanent static rest plates, passing Playtester V3 fairness + camera + closed-loop + human jitter).
-   - Wire all 7 Act 2 stages (`act2-1`–`act2-7`) + `DYNAMO_LEVIATHAN_BLUEPRINT` into `world.manifest.ts` (`unlockRule: { type: "free" }`) & `register_all.ts`; update `content_registry.test.ts` (`getNextStageModule("act1-7") === "act2-1"`, `getNextStageModule("act2-7") === null`) & extend `camera_fairness.test.ts` to cover `act2-1`–`act2-6`.
-   - Run `npm.cmd run verify` & `npm.cmd run handoff:check`, update `MEMORY.md`, and commit cleanly WITHOUT pushing.
+## Active Next Milestones
+- Ready for user review / `git push origin main` when approved (Playtester V3 + Act 1 `1-1`–`1-7` + Act 2 `2-1`–`2-7` all unlocked & verified).
 
 ## Key Files & Domain Notes Index
 - **Plans**: `design/playtester_v3_fairness_and_act2_plan.md`, `design/playtester_v2_boss_v2_and_act2_plan.md`, `design/monorepo_and_realtime_plan.md`
