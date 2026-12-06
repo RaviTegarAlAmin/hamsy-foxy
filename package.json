@@ -7,12 +7,16 @@
     "packages/*"
   ],
   "scripts": {
+    "dev": "npm --workspace @hamsy/server-edge run cf:dev",
+    "dev:client": "npm --workspace @hamsy/client-web run dev",
     "typecheck": "tsc -b && tsc --noEmit",
     "test": "vitest run",
     "build": "npm --workspace @hamsy/client-web run build",
+    "cf:dry-run": "npm --workspace @hamsy/server-edge exec -- wrangler deploy --dry-run",
+    "deploy:staging": "npm run build && npm --workspace @hamsy/server-edge exec -- wrangler deploy --env staging",
     "cost:trace": "node scripts/cost-trace.mjs",
     "handoff:check": "node scripts/handoff-check.mjs",
-    "verify": "npm run typecheck && npm test && npm run build"
+    "verify": "npm run typecheck && npm test && npm run build && npm run cf:dry-run"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",

@@ -60,41 +60,28 @@ const STAGE_5_KINETICS: KineticsPluginProps = {
     },
   ],
   fallingBlocks: [
-    // Zone 1 Kinetic Riser
-    { id: "fall-riser-1", x: 632, y: 1132, w: 52, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    { id: "fall-riser-3", x: 760, y: 1044, w: 50, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    // Zone 2 Inner Gear-Flue Bridge
-    { id: "fall-flue-1", x: 1444, y: 822, w: 54, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    { id: "fall-flue-3", x: 1588, y: 760, w: 54, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    // Zone 2 Outer Buttress Ascent
-    { id: "fall-buttress-1", x: 1722, y: 1168, w: 52, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    { id: "fall-buttress-3", x: 1834, y: 1082, w: 52, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    { id: "fall-buttress-4", x: 2034, y: 996, w: 50, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    { id: "fall-buttress-6", x: 2154, y: 908, w: 52, h: 14, shakeSec: 0.65, fallSec: 0.45, respawnSec: 1.8 },
-    // Zone 3 Living Belfry Switchback (4-step-out, 4-step-back non-blocking serpentine, 38-42px steps, >=110px headroom)
-    { id: "fall-switch-2", x: 2512, y: 784, w: 70, h: 14, shakeSec: 0.7, fallSec: 0.45, respawnSec: 1.7 },
-    { id: "fall-switch-4", x: 2800, y: 702, w: 70, h: 14, shakeSec: 0.7, fallSec: 0.45, respawnSec: 1.7 },
-    { id: "fall-switch-6", x: 2734, y: 618, w: 70, h: 14, shakeSec: 0.7, fallSec: 0.45, respawnSec: 1.7 },
-    { id: "fall-switch-8", x: 2446, y: 534, w: 70, h: 14, shakeSec: 0.7, fallSec: 0.45, respawnSec: 1.7 },
-    { id: "fall-switch-10", x: 2512, y: 450, w: 70, h: 14, shakeSec: 0.7, fallSec: 0.45, respawnSec: 1.7 },
+    // Zone 1 Kinetic Riser (separated by permanent static stone rest plate at y=1088)
+    { id: "fall-riser-1", x: 622, y: 1132, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    { id: "fall-riser-3", x: 762, y: 1044, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    // Zone 2 Inner Gear-Flue Bridge (separated by permanent static stone rest plate at y=786)
+    { id: "fall-flue-1", x: 1440, y: 822, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    { id: "fall-flue-3", x: 1588, y: 760, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    // Zone 2 Outer Buttress Ascent (separated by permanent static stone rest plates at y=1125 & y=952)
+    { id: "fall-buttress-1", x: 1702, y: 1168, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    { id: "fall-buttress-3", x: 1830, y: 1082, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    { id: "fall-buttress-4", x: 2020, y: 996, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    { id: "fall-buttress-6", x: 2158, y: 908, w: 56, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    // Zone 3 Living Belfry Switchback (each kinetic rung sits between non-overlapping permanent static stone rest plates)
+    { id: "fall-switch-2", x: 2512, y: 784, w: 70, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    { id: "fall-switch-6", x: 2734, y: 618, w: 70, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
+    { id: "fall-switch-10", x: 2512, y: 450, w: 70, h: 14, shakeSec: 0.95, fallSec: 0.45, respawnSec: 1.8 },
   ],
   trapPlatforms: [
     // Split-Column Heavy Drop Trapdoor (Hamsy crosses safely; heavy Foxy drops to Lower Buttress)
     { id: "trap-split-1", kind: "heavy_drop", x: 900, y: 1000, w: 54, h: 16, openDelaySec: 0.18, resetSec: 2.2 },
-    // Zone 1 Kinetic Riser
-    { id: "flip-riser-2", kind: "timed_flip", x: 700, y: 1088, w: 52, h: 14, solidSec: 2.8, openSec: 0.9, phaseSec: 0 },
-    // Zone 2 Inner Gear-Flue Bridge
-    { id: "flip-flue-2", kind: "timed_flip", x: 1516, y: 786, w: 54, h: 14, solidSec: 2.8, openSec: 0.9, phaseSec: 0.6 },
-    // Zone 2 Outer Buttress Ascent
-    { id: "flip-buttress-2", kind: "timed_flip", x: 1778, y: 1125, w: 52, h: 14, solidSec: 2.8, openSec: 0.9, phaseSec: 0.3 },
-    { id: "flip-buttress-5", kind: "timed_flip", x: 2098, y: 952, w: 50, h: 14, solidSec: 2.8, openSec: 0.9, phaseSec: 1.1 },
-    // Zone 3 Living Belfry Switchback (4-step-out, 4-step-back non-blocking serpentine, 38-42px steps, >=110px headroom)
-    { id: "flip-switch-1", kind: "timed_flip", x: 2368, y: 824, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 3.2 },
-    { id: "flip-switch-3", kind: "timed_flip", x: 2656, y: 744, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 2.0 },
-    { id: "flip-switch-5", kind: "timed_flip", x: 2878, y: 660, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 0.8 },
-    { id: "flip-switch-7", kind: "timed_flip", x: 2590, y: 576, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 3.4 },
-    { id: "flip-switch-9", kind: "timed_flip", x: 2368, y: 492, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 2.2 },
-    { id: "flip-switch-11", kind: "timed_flip", x: 2656, y: 412, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 0.6 },
+    // Zone 3 Living Belfry Switchback timed flips (each sits between non-overlapping permanent static stone rest plates)
+    { id: "flip-switch-4", kind: "timed_flip", x: 2796, y: 702, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 1.4 },
+    { id: "flip-switch-8", kind: "timed_flip", x: 2450, y: 534, w: 70, h: 14, solidSec: 2.8, openSec: 1.0, phaseSec: 0.4 },
   ],
 };
 
@@ -175,6 +162,8 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     { x: 364, y: 1176, w: 76, h: 184, kind: "mossy" },
     { x: 440, y: 1202, w: 64, h: 158, kind: "mossy" },
     { x: 504, y: 1176, w: 112, h: 184, kind: "mossy" },
+    // Permanent static stone rest plate in Zone 1 Riser
+    { x: 688, y: 1088, w: 68, h: 16, kind: "stone" },
     // Split Threshold Deck (after Zone 1 kinetic riser)
     { x: 832, y: 1000, w: 68, h: 24, kind: "mossy" },
     { x: 860, y: 1024, w: 40, h: 336, kind: "mossy" },
@@ -186,8 +175,9 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     { x: 980, y: 20, w: 72, h: 830, kind: "stone" },
     { x: 1120, y: 20, w: 16, h: 908, kind: "stone" },
 
-    // Tier 2 (y=860): Valve 1 + 26px Vent 2
+    // Tier 2 (y=860): Valve 1 + 26px Vent 2 + permanent static flue rest plate
     { x: 1228, y: 860, w: 200, h: 22, kind: "mossy" },
+    { x: 1506, y: 786, w: 72, h: 16, kind: "stone" },
     { x: 1328, y: 710, w: 72, h: 124, kind: "tunnel_roof" },
     { x: 1328, y: 20, w: 72, h: 690, kind: "stone" },
 
@@ -206,12 +196,22 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     { x: 1184, y: 1220, w: 66, h: 140, kind: "mossy" },
     { x: 1250, y: 1156, w: 74, h: 204, kind: "mossy" },
     { x: 1584, y: 1210, w: 98, h: 150, kind: "mossy" },
+    // Permanent static stone rest plates on Outer Buttress climbs
+    { x: 1762, y: 1125, w: 64, h: 16, kind: "stone" },
     { x: 1890, y: 1040, w: 130, h: 20, kind: "mossy" },
+    { x: 2084, y: 952, w: 68, h: 16, kind: "stone" },
 
-    // --- ZONE 3 (x=2220..3180): Reunion Terrace, Switchback Shaft & Summit Vault ---
+    // --- ZONE 3 (x=2220..3180): Reunion Terrace, Stable-Plate Switchback Shaft & Summit Vault ---
     { x: 2220, y: 864, w: 118, h: 24, kind: "mossy" },
     { x: 2250, y: 888, w: 88, h: 472, kind: "mossy" },
     { x: 2338, y: 904, w: 600, h: 456, kind: "mossy" },
+    // Permanent static stone rest plates at every switchback turn (non-overlapping columns, maxUnstableVerticalChain <= 1)
+    { x: 2354, y: 824, w: 84, h: 16, kind: "stone" },
+    { x: 2642, y: 744, w: 84, h: 16, kind: "stone" },
+    { x: 2874, y: 660, w: 86, h: 16, kind: "stone" },
+    { x: 2576, y: 576, w: 84, h: 16, kind: "stone" },
+    { x: 2354, y: 492, w: 84, h: 16, kind: "stone" },
+    { x: 2648, y: 412, w: 84, h: 16, kind: "stone" },
     // Summit Landing + Nut-Jetpack High Lock Alcove
     { x: 2736, y: 412, w: 84, h: 22, kind: "mossy" },
     { x: 2644, y: 248, w: 108, h: 20, kind: "mossy" },

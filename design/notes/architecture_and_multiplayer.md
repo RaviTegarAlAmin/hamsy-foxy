@@ -16,10 +16,15 @@
 ## 2. Cloudflare Workers & `partyserver` Realtime (Verified H2 — 2026-12-06)
 - **Runtime**: Cloudflare Workers Free Tier (`packages/server-edge/wrangler.jsonc`, `packages/server-edge/src/index.ts`) with `GameRoom extends Server<Env>` (`partyserver`, `static options = { hibernate: true }`) and SQLite-backed Hibernatable WebSockets.
 - **Protocol**: `@hamsy/protocol` + dual Worker routing (`/api/room/:code/ws` and `/parties/game-rooms/:code` via `routePartykitRequest`, falling back to `env.ASSETS`). Zero-idle billing (`0` active RAM when idle), `20:1` message discounting, SQLite 20-message `chat_log`, 4 msgs / 5s rate limit, 30-min alarm TTL + empty-room cleanup, `15Hz` `SnapshotDelta` sync (`state.pluginState`), and client auto-reconnect with exponential backoff + `sync_req`.
-- **Storage**: Zero-login (`localStorage` `SaveStore` only).
+- **Storage & Test-Mode Unlock**: Zero-login (`localStorage` `SaveStore` only). During active development/testing, all registered Worlds (Act 1 & Act 2) and all Stages (`1-1`–`1-7`, `2-1`–`2-7`) are unlocked by default without requiring Boss `1-7` completion first, while root `package.json` exposes `"dev"`, `"dev:client"`, and `"cf:dry-run"` (`wrangler deploy --dry-run`).
 
 ## 3. iOS Landscape Safe-Area & Split Room Chat UI (Verified H3 — 2026-12-06)
-- **PWA & Touch**: iOS landscape safe-area inset clamping with Slide D-Pad (`touch.ts`) and zero mobile control overlap.
+- **PWA, Touch & Mode-Smart Co-op Camera (`renderer.ts` + `touch.ts`)**:
+  - iOS landscape safe-area inset clamping with Slide D-Pad (`touch.ts`) and zero mobile control overlap.
+  - **HUD-Safe Camera & Dynamic Zoom (`960×540` canvas, `TOP_HUD_SAFE_PX = 92`, `BOTTOM_SAFE_PX = 56`, `SIDE_SAFE_PX = 96`)**:
+    - `solo` (`Tab`-swap): tracks active hero at `0.85` weight (guaranteed inside `[y: 108..460]`) + offscreen partner badge (`[TAB] FOXY/HAMSY`).
+    - `online` (separate screens): tracks `localRole` hero at `0.85` weight + offscreen partner badge.
+    - `local2p` (shared screen): frames both live heroes inside `768×392` HUD-safe box via smooth dynamic zoom (`zoom ∈ [0.68, 1.00]`), auto-fading `.hud-top` (`opacity: 0.30`) if any hero reaches `screenY < 104px`, paired with `<= 320px` vertical split-lane deck separation in stages.
 - **Split Room Chat UI (`chat.ts` + `chat_layout.ts` + `index.html`)**:
   - `#room-chat-root`: Top message feed window with header (`ROOM XXXX`, opacity cycle `90% / 55% / 25%` persisted in `SaveStore`, collapse pill `—`) + `.room-chat-log`. Never contains `<form>`. Defaults to top-center (`bounds.top + 8px`), freely draggable.
   - `#room-chat-dock`: Bottom chat input dock. Placed directly between `#game-canvas` and `.footer-bar` on desktop. On mobile/iOS landscape (`pointer-events: auto`, `bottom: max(10px, env(safe-area-inset-bottom))`), clamped strictly via `ResizeObserver` + `visualViewport` inside `[dpad.right + 10px, actions.left - 10px]` with `0px` overlap across `568×320`, `667×375`, and `852×393` viewports, plus compact `[💬 Chat]` pill fallback (`availableWidth < 150px`) expanding above iOS virtual keyboard on focus.

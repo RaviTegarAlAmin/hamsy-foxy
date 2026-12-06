@@ -248,6 +248,7 @@ export function scanRecentConversations(options = {}) {
   const dirs = fs.readdirSync(brainDir, { withFileTypes: true }).filter((d) => d.isDirectory());
   const candidates = [];
   const allSubagents = new Set();
+  const allHandoffs = new Set();
 
   for (const dir of dirs) {
     const transcriptPath = path.join(brainDir, dir.name, ".system_generated", "logs", "transcript.jsonl");
@@ -255,8 +256,11 @@ export function scanRecentConversations(options = {}) {
     const stat = fs.statSync(transcriptPath);
     const parsed = parseTranscriptFile(transcriptPath, dir.name);
     for (const subId of parsed.subagentIds) allSubagents.add(subId);
+    for (const handoffId of parsed.handoffIds) allHandoffs.add(handoffId);
     candidates.push({ convId: dir.name, mtimeMs: stat.mtimeMs, turns: parsed.totals.turns });
   }
+
+  for (const hId of allHandoffs) allSubagents.delete(hId);
 
   const roots = candidates
     .filter((c) => !allSubagents.has(c.convId.toLowerCase()) && c.turns > 0)

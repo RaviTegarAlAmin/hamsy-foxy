@@ -173,11 +173,11 @@ export function computeTimedFlipState(
   elapsedSec: number,
 ): TrapPlatformRuntime {
   const solidSec = Math.max(0.1, spec.solidSec ?? 2.4);
-  const openSec = Math.max(0.1, spec.openSec ?? 1.2);
+  const openSec = Math.max(0.1, spec.openSec ?? 1.0);
   const period = solidSec + openSec;
   const raw = (elapsedSec + (spec.phaseSec ?? 0)) % period;
   const cycleT = raw < 0 ? raw + period : raw;
-  const telegraphStart = Math.max(0, solidSec - 0.5);
+  const telegraphStart = Math.max(0, solidSec - 0.45);
 
   if (cycleT < telegraphStart) {
     return { id: spec.id, phase: "closed", timer: telegraphStart - cycleT };
@@ -196,7 +196,7 @@ export function getTimedFlipRemainingSolidSec(
   elapsedSec: number,
 ): number {
   const solidSec = Math.max(0.1, spec.solidSec ?? 2.4);
-  const openSec = Math.max(0.1, spec.openSec ?? 1.2);
+  const openSec = Math.max(0.1, spec.openSec ?? 1.0);
   const period = solidSec + openSec;
   const raw = (elapsedSec + (spec.phaseSec ?? 0)) % period;
   const cycleT = raw < 0 ? raw + period : raw;
@@ -434,7 +434,7 @@ function stepFallingBlocks(
     if (rt.phase === "idle") {
       if (isStandingOnTop(f, spec) || isStandingOnTop(h, spec)) {
         rt.phase = "shaking";
-        rt.timer = Math.max(0.05, spec.shakeSec ?? 0.5);
+        rt.timer = Math.max(0.05, spec.shakeSec ?? 0.95);
         ctx.emitParticles(spec.x + spec.w / 2, spec.y + spec.h, 4, "#b89f6d", 60, -20);
       }
     } else if (rt.phase === "shaking") {
@@ -460,7 +460,7 @@ function stepFallingBlocks(
       rt.timer -= dt;
       if (rt.timer <= 0) {
         rt.phase = "respawning";
-        rt.timer = Math.max(0.1, spec.respawnSec ?? 2.2);
+        rt.timer = Math.max(0.1, spec.respawnSec ?? 1.8);
       }
     } else if (rt.phase === "respawning") {
       rt.timer -= dt;

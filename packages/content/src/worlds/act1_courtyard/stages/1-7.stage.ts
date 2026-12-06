@@ -166,9 +166,8 @@ export const ACT1_STAGE_7_LEVEL: LevelDef = {
     { x: 24, y: 528, w: 44, h: 14, kind: "timber" },
 
     { x: 1140, y: 500, w: 180, h: 18, kind: "timber" },
-    { x: 1072, y: 616, w: 44, h: 14, kind: "timber" },
-    { x: 1116, y: 572, w: 44, h: 14, kind: "timber" },
-    { x: 1072, y: 528, w: 44, h: 14, kind: "timber" },
+    { x: 1072, y: 588, w: 44, h: 12, kind: "timber" },
+    { x: 1116, y: 524, w: 44, h: 12, kind: "timber" },
 
     // Split Phase 2 & 3 Belfry Balconies (open central bell-shaft x=680..760, 170px above Main Floor)
     { x: 560, y: 490, w: 120, h: 18, kind: "stone" },

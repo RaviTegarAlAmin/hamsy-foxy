@@ -79,10 +79,12 @@ export function stepMechanisms(
   }
 
   for (const g of gates) {
-    const ok = g.requireAll
-      ? g.controlledBy.every(isOn)
-      : g.controlledBy.some(isOn);
-    g.open = ok;
+    if (g.controlledBy.length > 0) {
+      const ok = g.requireAll
+        ? g.controlledBy.every(isOn)
+        : g.controlledBy.some(isOn);
+      g.open = ok;
+    }
     const target = g.open ? 1 : 0;
     g.openProgress +=
       (target - g.openProgress) * Math.min(1, dt * MECHANISM_CONFIG.gateAnimSpeed);

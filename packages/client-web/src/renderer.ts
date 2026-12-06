@@ -1,11 +1,24 @@
 import type { AssetManager, SpriteAtlas } from "./assets.js";
 import {
+  type CameraView,
+  type CameraViewMode,
+  type CharacterId,
+  HUD_AUTOFADE_Y_PX,
+  TOP_HUD_SAFE_PX,
   findReachableBirdAnchor,
   getMechanicPlugins,
+  projectWorldToScreen,
   type GameState,
   VIEW_H,
   VIEW_W,
 } from "@hamsy/engine";
+
+export interface RenderViewOptions {
+  camera?: CameraView;
+  mode?: CameraViewMode;
+  activeRole?: CharacterId;
+  hudAlpha?: number;
+}
 
 /**
  * Slim Declarative Renderer powered by AssetManager's reusable SpriteAtlas.
@@ -15,19 +28,23 @@ export function renderGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   assets: AssetManager,
+  viewOpts?: RenderViewOptions,
 ): void {
   const t = state.elapsedSec;
   const atlas = assets.getAtlas(ctx);
+  const cam = viewOpts?.camera ?? state.camera;
+  const mode: CameraViewMode = viewOpts?.mode ?? "local2p";
+  const activeRole: CharacterId = viewOpts?.activeRole ?? "foxy";
   ctx.imageSmoothingEnabled = false;
 
   // 1. Pre-baked parallax backdrop + live accents
   ctx.drawImage(assets.getBackdrop(state.levelId, state.levelIndex, state.themeId), 0, 0);
-  drawParallaxAccents(ctx, state, atlas, t);
+  drawParallaxAccents(ctx, state, atlas, t, cam);
 
   // 2. World-space pass with smooth Co-op Camera2D
   ctx.save();
-  ctx.scale(state.camera.zoom, state.camera.zoom);
-  ctx.translate(-Math.round(state.camera.x), -Math.round(state.camera.y));
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
 
   drawPlatformsAndBridges(ctx, state, atlas, t);
   drawMechanismsAndProps(ctx, state, atlas, t);
@@ -40,18 +57,75 @@ export function renderGame(
   drawHints(ctx, state);
   ctx.restore();
 
-  // 3. Pinned screen-space HUD & Banter
+  // 3. Off-screen partner pill in solo / online modes
+  if (mode === "solo" || mode === "online") {
+    drawOffscreenPartnerPill(ctx, state, cam, mode, activeRole);
+  }
+
+  // 4. Pinned screen-space HUD & Banter (with Top HUD auto-fade when hero nears top!)
   if (state.activeBanter) drawBanterBubble(ctx, state);
+  const foxyScreenY = projectWorldToScreen(state.foxy.x, state.foxy.y, cam).y;
+  const hamsyScreenY = projectWorldToScreen(state.hamsy.x, state.hamsy.y, cam).y;
+  const nearTopHud = foxyScreenY < HUD_AUTOFADE_Y_PX || hamsyScreenY < HUD_AUTOFADE_Y_PX;
+  const hudAlpha = viewOpts?.hudAlpha ?? (nearTopHud ? 0.3 : 1.0);
+  ctx.save();
+  ctx.globalAlpha = hudAlpha;
   drawHud(ctx, state, atlas);
   for (const plugin of getMechanicPlugins()) {
     plugin.renderHud?.(ctx, state, atlas.pluginSprites[plugin.id] ?? {}, t);
   }
+  ctx.restore();
 
   if (state.roomCompleteTimer > 0 && !state.actComplete) {
     drawBanner(ctx, "GATE UNLOCKED!", "Advancing deeper into Baron Corvus's Estate...");
   } else if (state.actComplete) {
-    drawBanner(ctx, "ACT 1 COMPLETE!", `Sunseeds: ${state.totalSunseeds} · Next Wing: Grand Gearworks (R to Replay)`);
+    drawBanner(ctx, "ACT COMPLETE!", `Sunseeds: ${state.totalSunseeds} · Press R to Replay or Pick Another Stage`);
   }
+}
+
+function drawOffscreenPartnerPill(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  cam: CameraView,
+  mode: CameraViewMode,
+  activeRole: CharacterId,
+): void {
+  const partnerRole: CharacterId = activeRole === "foxy" ? "hamsy" : "foxy";
+  const partner = partnerRole === "foxy" ? state.foxy : state.hamsy;
+  const pt = projectWorldToScreen(partner.x + partner.w / 2, partner.y + partner.h / 2, cam);
+  const inBounds =
+    pt.x >= 24 && pt.x <= VIEW_W - 24 && pt.y >= TOP_HUD_SAFE_PX && pt.y <= VIEW_H - 24;
+  if (inBounds) return;
+
+  const arrow =
+    pt.y < TOP_HUD_SAFE_PX
+      ? "↑"
+      : pt.y > VIEW_H - 24
+        ? "↓"
+        : pt.x < 24
+          ? "←"
+          : "→";
+  const label =
+    mode === "solo"
+      ? `[TAB] ${partnerRole.toUpperCase()} ${arrow}`
+      : `${partnerRole.toUpperCase()} ${arrow}`;
+  const pillW = mode === "solo" ? 124 : 88;
+  const pillH = 22;
+  const px = Math.max(14, Math.min(VIEW_W - pillW - 14, pt.x - pillW / 2));
+  const py = Math.max(TOP_HUD_SAFE_PX + 4, Math.min(VIEW_H - pillH - 14, pt.y - pillH / 2));
+  const accent = partnerRole === "foxy" ? "#3cc7b2" : "#ffd452";
+
+  ctx.save();
+  ctx.fillStyle = "rgba(18, 24, 30, 0.9)";
+  ctx.fillRect(px, py, pillW, pillH);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(px, py, pillW, pillH);
+  ctx.fillStyle = accent;
+  ctx.font = "bold 10px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(label, px + pillW / 2, py + 14);
+  ctx.restore();
 }
 
 function blitCentered(
@@ -76,8 +150,9 @@ function drawParallaxAccents(
   state: GameState,
   atlas: SpriteAtlas,
   t: number,
+  cam: CameraView,
 ): void {
-  const px = -(state.camera.x * 0.12);
+  const px = -(cam.x * 0.12);
   const towerX = 240 + state.levelIndex * 36;
 
   // Live clock face hands on baked clocktower

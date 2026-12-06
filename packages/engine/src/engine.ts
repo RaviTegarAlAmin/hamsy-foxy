@@ -1,6 +1,22 @@
 import "./boss/plugin.js";
 
-export { computeCameraTarget } from "./engine/camera.js";
+export {
+  BOTTOM_SAFE_PX,
+  HUD_AUTOFADE_Y_PX,
+  MIN_COOP_ZOOM,
+  SAFE_BOX_H,
+  SAFE_BOX_W,
+  SIDE_SAFE_PX,
+  TOP_HUD_SAFE_PX,
+  type CameraView,
+  type CameraViewMode,
+  type CameraViewOptions,
+  computeCameraTarget,
+  computeCameraView,
+  getBossCameraRect,
+  projectWorldToScreen,
+  stepCameraView,
+} from "./engine/camera.js";
 export { emitParticles, enqueueBanter } from "./engine/effects.js";
 export { stepFoxy } from "./engine/foxy.js";
 export { stepHamsy } from "./engine/hamsy.js";

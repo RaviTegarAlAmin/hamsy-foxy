@@ -817,7 +817,8 @@ describe("Co-op Boss Engine (Step 3A)", () => {
 
     expect(cam.zoom).toBe(1);
     expect(cam.x + VIEW_W / 2).toBeCloseTo(expectedMidX, 2);
-    expect(cam.y + VIEW_H / 2).toBeCloseTo(expectedMidY, 2);
+    // Mode-smart HUD-safe vertical center sits 18px below VIEW_H/2 (TOP_HUD_SAFE_PX=92, BOTTOM_SAFE_PX=56)
+    expect(cam.y + VIEW_H / 2 + 18).toBeCloseTo(expectedMidY, 2);
 
     // Wide arena spread zooms out cleanly to keep Foxy, Hamsy, and Boss inside view
     const wideFoxy: Rect = { x: 150, y: 608, w: FOXY_W, h: FOXY_H };

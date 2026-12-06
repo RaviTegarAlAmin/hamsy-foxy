@@ -210,11 +210,30 @@ describe("context-guard hook", () => {
     expect(evalHard("write_file", { Path: path.join(dir, "MEMORY.md") })).toBe("allow");
     expect(evalHard("write_file", { Path: path.join(dir, "design", "notes", "physics_and_solver.md") })).toBe("allow");
     expect(evalHard("run_command", { CommandLine: "npm.cmd run verify" })).toBe("allow");
+    expect(evalHard("run_command", { CommandLine: "git push origin main" })).toBe("allow");
 
     const createCmd = { CommandLine: "Invoke-RestMethod http://localhost/product.v1.ConversationService/CreateConversation" };
     expect(evalHard("run_command", createCmd, { rootDir: dir, nowMs: Date.now() })).toBe("deny");
     fs.writeFileSync(path.join(dir, "MEMORY.md"), "# Memory\n", "utf8");
     expect(evalHard("run_command", createCmd, { rootDir: dir, nowMs: Date.now() })).toBe("allow");
+    expect(
+      evaluateHookPayload({
+        hookEventName: "PreToolUse",
+        transcriptPath,
+        artifactDirectoryPath: artifactDir,
+        cwd: dir,
+        toolCall: { name: "run_command", args: createCmd },
+      }).decision,
+    ).toBe("allow");
+    expect(
+      evaluateHookPayload({
+        hookEventName: "PreToolUse",
+        transcriptPath,
+        artifactDirectoryPath: artifactDir,
+        workspacePaths: [dir],
+        toolCall: { name: "run_command", args: createCmd },
+      }).decision,
+    ).toBe("allow");
 
     expect(evalHard("invoke_subagent", { TypeName: "self", Model: "flash_lite" }, { env: { HAMSY_GUARD_BYPASS: "1" } })).toBe("allow");
 

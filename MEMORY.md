@@ -4,34 +4,39 @@
 
 ## Architecture & Cost-Guard Decisions
 - **Runtime**: Unified TypeScript on Node 24 (`node:sqlite` built-in; Windows PowerShell 5.1 — always use `npm.cmd`/`npx.cmd` and `; if ($LASTEXITCODE -eq 0) { ... }`).
-- **Verification Gate**: `npm.cmd run verify` runs root `tsc`, `game` `tsc`, worker `tsc`, `vitest run`, and `vite build`, followed by `npm.cmd run handoff:check` & `npm.cmd run cost:trace`.
+- **Verification Gate**: `npm.cmd run verify` runs `tsc -b && tsc --noEmit`, `vitest run`, `vite build`, and `wrangler deploy --dry-run`, followed by `npm.cmd run handoff:check` & `npm.cmd run cost:trace`.
 - **Orchestration & Context Guard (`.agents/skills/planner/SKILL.md`, `.agents/hooks.json`, `.agents/hooks/context-guard.mjs`)**:
   - **Carbon (`"gemini-4-carbon-medium"`) = Planner & Reviewer ONLY**: Never orchestrate implementation loops or pass `Model: "inherit"` from Carbon.
-  - **Separate-Session Orchestration**: Delegate execution via `ConversationService/CreateConversation` matched to complexity (**Simple/Ops**: `"flash"` Low/Medium + `"flash_lite"` workers; **Moderate**: `"flash"` Medium; **Complex/Cross-cutting**: `"gemini-4-neon-medium"` Structured effort delegating slices to `"flash"` & `"flash_lite"` with `Workspace: "share"`).
-  - **Lossless 2-Tier Rolling Notes**: Keep `MEMORY.md` `<= 80` lines (`<= 85` hard cap) and persist domain details in `design/notes/*.md` (`<= 350` lines each). Validate with `npm.cmd run handoff:check`.
-- **Hosting & Multiplayer**: Cloudflare Workers Free Tier (`game/wrangler.jsonc`, `game/worker/index.ts` Static Assets + SQLite `GameRoom` Durable Object with Hibernatable WebSockets) + `15Hz` `SnapshotDelta` sync (`net.ts`, auto-syncing `state.pluginState`). Zero login (`localStorage` `SaveStore` only).
+  - **Separate-Session Orchestration**: Delegate execution via `ConversationService/CreateConversation` matched to complexity (**Moderate**: `"flash"` Medium; **Complex/Cross-cutting**: `"gemini-4-neon-medium"` Structured effort delegating slices to `"flash"` & `"flash_lite"` with `Workspace: "share"`).
+  - **Lossless 2-Tier Rolling Notes**: Keep `MEMORY.md` `<= 80` lines and persist domain details in `design/notes/*.md` (`<= 350` lines each). Validate with `npm.cmd run handoff:check`.
+- **Hosting, Staging & Test-Mode Unlock**:
+  - Cloudflare Workers Free Tier (`packages/server-edge/wrangler.jsonc`, `partyserver` SQLite `GameRoom` DO + `staging` env `hamsy-foxy-staging`) + `15Hz` `SnapshotDelta` sync (`net.ts`).
+  - **Test-Mode Unlock**: ALL registered Worlds (Act 1 & Act 2) and ALL Stages (`1-1`–`1-7`, `2-1`–`2-7`) MUST be **unlocked by default** on fresh `SaveStore` without requiring beating Boss `1-7` first.
 
-## Core Game, Kinetic Density & Boss Rules (`.agent/rules/hamsy-foxy-workflow.md`)
+## Core Game, Camera Visibility & Playtester V3 Fairness Rules
 - **Strict 1-Solution Exclusivity**: Both Foxy (`30×52`) and Hamsy (`22×22`, `HAMSY_ROLL_H=16` in `26px` tunnels) required with zero cross-role bypasses. See `design/notes/physics_and_solver.md`.
-- **Bird Anchor & Acorn Jetpack**: Bird carries NO ring and NO idle rope (fixed-radius pendulum on `[E]`); Acorn Jetpack starts at `0` fuel and regrows Fuel Acorn Nuts on empty landing.
-- **Kinetic Density & Split-Lanes (`1-4`+)**: Require live kinetic props (`dynamic_kinetics.plugin.ts`) AND `>= 1` `850–1,350px` Split-Lane Separation Gauntlet.
-- **Scalable Boss Standard (`X-7`, `game/src/boss/`)**: Declarative `BossBlueprint` + `state.pluginState.boss`, 4-Beat Co-op Formula, `arena_hearts`, spring steering, `0.28–0.40s` `stagger_fall`, 4-pose sprites, `80ms` hitstop, `boss_verifier.ts` V2. See `design/notes/boss_and_combat.md`.
+- **Mode-Smart Co-op Camera & Vertical Split-Lane Cap (`design/notes/architecture_and_multiplayer.md`)**:
+  - Reserve `TOP_HUD_SAFE_PX = 92` and `BOTTOM_SAFE_PX = 56` (`768×392` HUD-free safe box in `960×540`).
+  - `solo` (`Tab`-swap) & `online` (separate screens) weight the **active/local hero at `0.85`** so an idle/remote partner NEVER drags the controlled hero behind the Top HUD! `local2p` (shared screen) uses **smooth dynamic zoom (`0.68x–1.00x`)** + `.hud-top` auto-fade (`opacity: 0.30` if `screenY < 104px`), and simultaneous split-lane vertical separation is capped at **`<= 320px`**.
+- **Playtester V3 — Stable-Plate & Temporal Fairness (`packages/verifier/src/fairness_judge.ts`)**:
+  - **Stable Plate Rule**: Vertical climbs (`Δy < -80px`) MUST place permanent static stone/brass rest ledges (`w >= 96–120px`) every `1–2` jumps (`maxUnstableVerticalChain <= 1`). NEVER chain `fallingBlock -> trapPlatform`!
+  - **100% Phase Survival, Camera Gate & Difficulty Grading**: `24`-phase survival with human reaction (`240–320ms`), `fallingBlock` shake `>= 0.95s`, `trapPlatform` `>= 2.4s` solid + `0.45s` blink, `0` HUD/bottom camera clip frames, `0` `IMPOSSIBLE`/`BRUTAL` jumps, and `playtestWithHumanJitter` (`0s / 0.7s / 1.4s`).
+- **Scalable Boss Standard (`X-7`)**: Declarative `BossBlueprint` + `state.pluginState.boss`, 4-Beat Formula, `boss_verifier.ts` V2 (`design/notes/boss_and_combat.md`).
 
 ## Verified State (2026-12-06)
-- `npm.cmd run verify` + `npm.cmd run handoff:check`: **PASS** (`0` tsc errors across all 6 workspace packages + root via `tsc -b`, **69/69** tests across 12 suites [54 `verifier` + 6 `client-web` + 4 `server-edge` + 5 `context_guard_and_trace`], clean `vite build`).
-- **Completed**:
-  - **Milestones A–D**: Modular Registry & `SaveStore`, iOS Landscape Safe-Area + Slide D-Pad + PWA, Room-Only Chat + `15Hz` delta netcode, Core Plugin Seams, `dynamic_kinetics.plugin.ts`, and Act 1 `1-4`–`1-6` kinetic gauntlets.
-  - **Milestones F1, E & F2**: Solver/engine 60Hz parity (`plugin.getStaticSolids()`, `airControl: 4.5`), universal `playtestLevelClosedLoop` (`1-1`..`1-6` zero teleports), Boss Engine V2 & Stage `1-7` overhaul, and `boss_verifier.ts` V2.
-  - **Milestone I0**: `scripts/cost-trace.mjs`, `.agents/hooks.json` + `.agents/hooks/context-guard.mjs`, `design/notes/*.md`, `scripts/handoff-check.mjs`, skill updates, and `tests/context_guard_and_trace.test.ts`.
-  - **Milestones H1 → H2 → H3**: 6-package `npm workspaces` monorepo (`@hamsy/{protocol,engine,content,verifier,client-web,server-edge}`) with `tsc -b`, deleted legacy `agent/*` + `@langchain/*` while preserving hooks/scripts/`context_guard_and_trace.test.ts`, split `engine.ts` (`<=256` LOC/file) & `solver.ts` (`<=321` LOC/file), wired `partyserver` (`hibernate: true`) + `@hamsy/protocol` + auto-reconnect (`worker_room.test.ts`), and built 2-component Split Room Chat UI (`#room-chat-root` top feed + `#room-chat-dock` bottom input, `0px` mobile overlap across `568×320`/`667×375`/`852×393`, `chat_layout.test.ts`).
+- `npm.cmd run verify` + `npm.cmd run handoff:check`: **PASS** (`0` tsc errors across all 6 workspace packages, **87/87** tests across 13 suites, clean `vite build` + `wrangler deploy --dry-run`).
+- **Milestone J1 (COMPLETE & PUSHED to `origin/main`)**:
+  - Phase 0 (`context-guard.mjs:245` + Hard Gate `git push`, `cost-trace.mjs`, root `dev`/`cf:dry-run`/`deploy:staging`, all worlds/stages `unlockRule: "free"`).
+  - Mode-Smart Co-op Camera (`camera.ts`, `renderer.ts`, `main.ts`, `index.html`) + `dynamic_kinetics.plugin.ts` (`shakeSec=0.95`, `respawnSec=1.8`, `openSec=1.0`, `0.45s` blink).
+  - `1-7` post-boss exit gate fix (`mechanisms.ts:81-89` + `1-7.stage.ts` headroom + `boss_act1.test.ts` 4/4 PASS + Boss camera 0 HUD/bottom clips).
+  - Playtester V3 (`fairness_judge.ts` + `camera_fairness.test.ts` + `playtestWithHumanJitter`), `1-4`–`1-6` redesigned (`1-6` Crow's-Nest `<=310px` separation, Foxy climb & Section 4 drop slot fixed) — ALL `1-1`–`1-6` pass fairness, camera (`solo`/`local2p`/`online`), closed-loop playtester, and jitter!
 
-## Active Next Milestones (Execute Strictly in Order)
-1. **Milestones G1 → G2 — Act 2: Grand Gearworks `2-1`–`2-7` (`design/playtester_v2_boss_v2_and_act2_plan.md`)**:
-   - Author `gearworks.theme.ts`, `polarity_gearworks.plugin.ts` (Magnet-Collar `-` + Repulsor Nozzle `+`), stages `2-1`–`2-6` (`playtestLevelClosedLoop`), and Boss `2-7` (*Dynamo Leviathan*) inside `packages/content` (`@hamsy/content`) and verify in `packages/verifier` (`@hamsy/verifier`).
-   - Reviewer session: `conversation://7c31723b-71af-4c55-897f-3dcc92a957b6`.
+## Active Next Milestones (`design/playtester_v3_fairness_and_act2_plan.md`)
+1. **Milestones G1 → G2 — Act 2 *Grand Gearworks* (`2-1`–`2-7`, Unlocked Immediately & Camera/Fairness Verified)**:
+   - **G1**: Build `gearworks.theme.ts`, Hamsy `ability3` (Repulsor `+`), `polarity_gearworks` plugin (`<=350` LOC/file: Magnet-Collar `-` + Repulsor `+`, conveyors, cog-platforms, steam-pistons), and stages `2-1`–`2-6` (**unlocked by default**, `<= 320px` split-lane height, stable rest plates, passing `evaluateStageFairness`, `camera_fairness`, `playtestLevelClosedLoop`, and `playtestWithHumanJitter`) delegating modular slices to `flash` subagents (`Workspace: "share"`) without pushing mid-build.
+   - **G2**: Act 2 Boss `2-7` (*Dynamo Leviathan*, unlocked by default, passing `verifyBossEncounterHeadless` V2 + HUD-safe camera visibility). Run `npm.cmd run verify` + `npm.cmd run handoff:check`, update `MEMORY.md`, and commit cleanly!
 
 ## Key Files & Domain Notes Index
-- **Plans**: `design/context_guard_and_cost_traces_plan.md`, `design/monorepo_and_realtime_plan.md`, `design/playtester_v2_boss_v2_and_act2_plan.md`
+- **Plans**: `design/playtester_v3_fairness_and_act2_plan.md`, `design/playtester_v2_boss_v2_and_act2_plan.md`, `design/monorepo_and_realtime_plan.md`
 - **Domain Rolling Notes (`design/notes/`)**: `design/notes/physics_and_solver.md`, `design/notes/boss_and_combat.md`, `design/notes/architecture_and_multiplayer.md`
-- **Ops & Hooks**: `.agents/hooks.json`, `.agents/hooks/context-guard.mjs`, `scripts/cost-trace.mjs`, `scripts/handoff-check.mjs`, `tests/context_guard_and_trace.test.ts`
-- **Packages**: `packages/{protocol,engine,content,verifier,client-web,server-edge}`
+- **Ops & Packages**: `.agents/hooks/context-guard.mjs`, `scripts/{cost-trace,handoff-check}.mjs`, `packages/{protocol,engine,content,verifier,client-web,server-edge}`

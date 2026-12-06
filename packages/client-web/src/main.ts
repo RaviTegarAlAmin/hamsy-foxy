@@ -2,24 +2,31 @@ import "@hamsy/content";
 import {
   type BossBehaviorState,
   type BossRuntimeState,
+  type CameraView,
+  type CameraViewMode,
   type CharacterId,
   FIXED_DT,
   type GameState,
+  HUD_AUTOFADE_Y_PX,
   type LevelConstraintSpec,
   type LevelDef,
   type PlayerInput,
   VIEW_H,
   VIEW_W,
+  computeCameraView,
   createLevelState,
   createLevelStateByStageId,
   createLevelStateFromDef,
   emptyInput,
   getAllStageModules,
+  getBossCameraRect,
   getStageIndex,
   getWorld,
   getWorlds,
   isUnlockRuleSatisfied,
+  projectWorldToScreen,
   registerPcgStageCompiler,
+  stepCameraView,
   stepGame,
 } from "@hamsy/engine";
 import { generateValidatedCoopLevel, solveCoopLevel } from "@hamsy/verifier";
@@ -87,10 +94,29 @@ let inGame = false;
 let activeCustomDef: LevelDef | null = null;
 let pcgSeedCounter = 101;
 let soloSwapRole: CharacterId = "foxy";
+let localCameraMode: "local2p" | "solo" = "local2p";
 let state: GameState = createLevelState(0);
+let viewCamera: CameraView = { ...state.camera };
+let hudAlpha = 1.0;
 let recordedClearForStageId: string | null = null;
 let remoteHamsyInput: PlayerInput = emptyInput();
 const keys = new Set<string>();
+
+function getActiveCameraMode(): { mode: CameraViewMode; activeRole: CharacterId } {
+  if (roomClient.role !== null) {
+    return { mode: "online", activeRole: roomClient.role };
+  }
+  return { mode: localCameraMode, activeRole: soloSwapRole };
+}
+
+function snapViewCamera(): void {
+  const { mode, activeRole } = getActiveCameraMode();
+  viewCamera = computeCameraView(state.foxy, state.hamsy, state.worldWidth, state.worldHeight, {
+    mode,
+    activeRole,
+    bossRect: getBossCameraRect(state.stageKind, state.pluginState),
+  });
+}
 
 const PCG_PRESETS: Array<Omit<LevelConstraintSpec, "id" | "title" | "seed">> = [
   { blocks: ["wheel_bridge", "dash_plate_bridge", "fox_toss_vent"] },
@@ -103,6 +129,7 @@ function resetCurrentStage(): void {
   state = activeCustomDef
     ? createLevelStateFromDef(activeCustomDef, -1, 0)
     : createLevelState(state.levelIndex, 0);
+  snapViewCamera();
 }
 
 function updateSoloSwapUi(): void {
@@ -111,9 +138,10 @@ function updateSoloSwapUi(): void {
 
 function toggleSoloSwap(): void {
   if (roomClient.role !== null) return;
+  localCameraMode = "solo";
   soloSwapRole = soloSwapRole === "foxy" ? "hamsy" : "foxy";
   updateSoloSwapUi();
-  statusEl.textContent = `Local Mode · WASD controlling ${soloSwapRole.toUpperCase()} (Tab to swap)`;
+  statusEl.textContent = `Solo Mode · WASD controlling ${soloSwapRole.toUpperCase()} (Tab to swap)`;
 }
 
 function toggleMute(): void {
@@ -165,6 +193,7 @@ function enterGame(stageId: string): void {
   recordedClearForStageId = null;
   inGame = true;
   state = createLevelStateByStageId(stageId, 0);
+  snapViewCamera();
   remoteHamsyInput = emptyInput();
   keys.clear();
   touchPad.clearAll();
@@ -472,6 +501,12 @@ window.addEventListener("keydown", (e) => {
     toggleMute();
     return;
   }
+  if (
+    roomClient.role === null &&
+    ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyI", "KeyJ", "KeyK", "KeyL"].includes(e.code)
+  ) {
+    localCameraMode = "local2p";
+  }
   keys.add(e.code);
   if (
     ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)
@@ -676,7 +711,33 @@ function frame(now: number): void {
       accumulator -= FIXED_DT;
     }
 
-    renderGame(ctx, state, assets);
+    const { mode: camMode, activeRole } = getActiveCameraMode();
+    const camTarget = computeCameraView(
+      state.foxy,
+      state.hamsy,
+      state.worldWidth,
+      state.worldHeight,
+      {
+        mode: camMode,
+        activeRole,
+        bossRect: getBossCameraRect(state.stageKind, state.pluginState),
+      },
+    );
+    viewCamera = stepCameraView(viewCamera, camTarget, delta, camMode === "solo" ? 10 : 7);
+
+    const fScreenY = projectWorldToScreen(state.foxy.x, state.foxy.y, viewCamera).y;
+    const hScreenY = projectWorldToScreen(state.hamsy.x, state.hamsy.y, viewCamera).y;
+    const nearTop = fScreenY < HUD_AUTOFADE_Y_PX || hScreenY < HUD_AUTOFADE_Y_PX;
+    const targetHudAlpha = nearTop ? 0.3 : 1.0;
+    hudAlpha += (targetHudAlpha - hudAlpha) * Math.min(1, delta * 12);
+    topBarEl.classList.toggle("hud-top-faded", nearTop);
+
+    renderGame(ctx, state, assets, {
+      camera: viewCamera,
+      mode: camMode,
+      activeRole,
+      hudAlpha,
+    });
   }
 
   requestAnimationFrame(frame);

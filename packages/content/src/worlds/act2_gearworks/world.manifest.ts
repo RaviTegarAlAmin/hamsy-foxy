@@ -9,5 +9,5 @@ export const ACT2_WORLD_MANIFEST: WorldManifest = {
   order: 2,
   themeId: COURTYARD_THEME_ID,
   stageIds: [],
-  unlockRule: { type: "stage_clear", stageId: "act1-7" },
+  unlockRule: { type: "free" },
 };

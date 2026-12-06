@@ -13,7 +13,7 @@ import {
   type PlayerInput,
   type Rect,
 } from "../types.js";
-import { computeCameraTarget, getBossCameraRect } from "./camera.js";
+import { computeCameraTarget, getBossCameraRect, stepCameraView } from "./camera.js";
 import {
   emitParticles,
   enqueueBanter,
@@ -232,10 +232,10 @@ export function stepGame(
     state.worldHeight,
     getBossCameraRect(state.stageKind, state.pluginState),
   );
-  const lerp = Math.min(1, dt * 6.5);
-  state.camera.x += (camTarget.x - state.camera.x) * lerp;
-  state.camera.y += (camTarget.y - state.camera.y) * lerp;
-  state.camera.zoom += (camTarget.zoom - state.camera.zoom) * lerp;
+  const smoothed = stepCameraView(state.camera, camTarget, dt, 7);
+  state.camera.x = smoothed.x;
+  state.camera.y = smoothed.y;
+  state.camera.zoom = smoothed.zoom;
 
   state.exitGate.foxyReady = rectsOverlap(f, state.exitGate);
   state.exitGate.hamsyReady = rectsOverlap(h, state.exitGate);

@@ -39,12 +39,14 @@
 ---
 
 ## 4. Kinetic Density & Split-Lane Rules (`1-4`+)
-- **Dynamic Kinetics (`dynamic_kinetics.plugin.ts`)**:
-  - Required in Act 1 (`1-4`, `1-5`, `1-6`) and Act 2 stages via live kinetic props:
-    - **Rolling / Running Logs**: Brassy timber logs (`vx = -135..-175 px/s`, diameter `30–36px`). Foxy jumps/dashes over; Hamsy rolls into `26px` floor trenches.
-    - **Vertical Birds**: Hazard swoop-birds (sine-wave patrol) & bobbing anchor-birds.
-    - **Falling / Crumbling Blocks**: `idle` (solid) $\rightarrow$ `shaking` (`0.50s` jitter) $\rightarrow$ `falling` (`0.45s` drop) $\rightarrow$ `respawning` (`2.20s` cooldown). Zero permanent softlocks.
-    - **Trap Platforms**: Weight-diverter `heavy_drop` trapdoor (supports Hamsy, drops Foxy into lower sluiceway, enforcing `850–1350px` Split-Lane Separation Gauntlet) & timed flip-traps.
+- **Dynamic Kinetics & Humane Stable-Plate Fairness Rules (`dynamic_kinetics.plugin.ts` + `fairness_judge.ts`)**:
+  - Required in Act 1 (`1-4`, `1-5`, `1-6`) and Act 2 stages via live kinetic props, governed by **Playtester V3 (`TemporalPlayabilityJudge`)**:
+    - **Mandatory Stable Rest Platforms ("Stable Plate Rule")**: Vertical climbs (`Δy < -80px`) MUST place permanent static stone/brass rest ledges (`w >= 96–120px`) every `1–2` jumps (`maxUnstableVerticalChain <= 1`). NEVER chain `fallingBlock -> trapPlatform` directly!
+    - **100% Arrival-Phase Survival**: Every transition must be survivable from all `24` clock phases `φ ∈ [0, Period)` with real human reaction (`240ms` settle, `320ms` switchback turnaround, `400ms` post-landing solid buffer) and `0` `IMPOSSIBLE`/`BRUTAL` difficulty scores (`playtestWithHumanJitter` across `0s / 0.7s / 1.4s` offsets).
+    - **Falling / Crumbling Blocks**: `idle` (solid) $\rightarrow$ `shaking` (`>= 0.95s` warning jitter) $\rightarrow$ `falling` (`0.45s` drop) $\rightarrow$ `respawning` (`1.80s` cooldown). Zero permanent softlocks.
+    - **Trap Platforms**: Weight-diverter `heavy_drop` trapdoor & timed flip-traps (`onDuration >= 2.40s`, `offDuration <= 1.00s`, with `0.45s` pre-open blink telegraph).
+    - **Rolling / Running Logs**: Brassy timber logs (`vx = -135..-175 px/s`, diameter `30–36px`); Hamsy `26px` floor trenches.
+    - **Vertical Birds**: Hazard swoop-birds & bobbing anchor-birds.
 
 ---
 

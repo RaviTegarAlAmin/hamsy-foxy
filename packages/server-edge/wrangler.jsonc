@@ -20,5 +20,22 @@
       "tag": "v1",
       "new_sqlite_classes": ["GameRoom"]
     }
-  ]
+  ],
+  "env": {
+    "staging": {
+      "name": "hamsy-foxy-staging",
+      "assets": {
+        "directory": "../client-web/dist",
+        "binding": "ASSETS"
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "GAME_ROOMS",
+            "class_name": "GameRoom"
+          }
+        ]
+      }
+    }
+  }
 }

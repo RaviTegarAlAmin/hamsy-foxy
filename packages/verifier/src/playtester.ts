@@ -646,16 +646,29 @@ class ClosedLoopRunner {
   cachedGraphEdges: NavEdge[] | null = null;
   private planSteps: SolverStepTrace[] = [];
   private currentStepIdx = 0;
+  private currentActiveRole: CharacterId = "foxy";
   private lastFailReason = "";
   private inMechanismRecover = false;
+  private readonly postLandingPauseFrames: number;
+  private readonly onTick?: (state: GameState, activeRole: CharacterId) => void;
   frames = 0;
   deaths = 0;
   stageCleared = false;
   notes: string[] = [];
 
-  constructor(level: LevelDef, maxFrames: number) {
+  constructor(
+    level: LevelDef,
+    maxFrames: number,
+    opts?: {
+      initialDelayFrames?: number;
+      postLandingPauseFrames?: number;
+      onTick?: (state: GameState, activeRole: CharacterId) => void;
+    },
+  ) {
     this.level = level;
     this.maxFrames = maxFrames;
+    this.postLandingPauseFrames = opts?.postLandingPauseFrames ?? 0;
+    this.onTick = opts?.onTick;
     this.state = createLevelStateFromDef(level, 0);
     this.surfaces = discretizeLevelSurfaces(level);
     this.surfaceById = new Map(this.surfaces.map((s) => [s.id, s]));
@@ -697,8 +710,8 @@ class ClosedLoopRunner {
       );
     }
 
-    // Settle onto spawn platforms using real idle frames
-    this.tickIdle(12);
+    // Settle onto spawn platforms using real idle frames (+ optional clock-phase offset)
+    this.tickIdle(12 + (opts?.initialDelayFrames ?? 0));
   }
 
   private getKineticsRuntime(): KineticsRuntimeState | null {
@@ -1175,6 +1188,7 @@ class ClosedLoopRunner {
 
     this.state = stepGame(this.state, fIn, hIn, FIXED_DT);
     this.frames += 1;
+    this.onTick?.(this.state, this.currentActiveRole);
 
     const f = this.state.foxy;
     const h = this.state.hamsy;
@@ -3684,6 +3698,7 @@ class ClosedLoopRunner {
       }
 
       const role: CharacterId = step.role === "foxy" ? "foxy" : "hamsy";
+      this.currentActiveRole = role;
       const expectedFrom = this.surfaceById.get(step.fromSurface);
       const expectedTo = this.surfaceById.get(step.toSurface);
       if (!expectedFrom || !expectedTo) {
@@ -3789,10 +3804,20 @@ class ClosedLoopRunner {
       }
 
       stepsCompleted += 1;
+      if (this.postLandingPauseFrames > 0 && !this.stageCleared) {
+        this.tickIdle(this.postLandingPauseFrames);
+      }
     }
 
     return { stepsCompleted };
   }
+}
+
+export interface ClosedLoopPlaytestOptions {
+  maxFrames?: number;
+  initialDelayFrames?: number;
+  postLandingPauseFrames?: number;
+  onTick?: (state: GameState, activeRole: CharacterId) => void;
 }
 
 /**
@@ -3801,7 +3826,7 @@ class ClosedLoopRunner {
  */
 export function playtestLevelClosedLoop(
   level: LevelDef,
-  opts?: { maxFrames?: number },
+  opts?: ClosedLoopPlaytestOptions,
 ): PlaytestResult {
   const report = solveCoopLevel(level);
   if (!report.solvable) {
@@ -3818,7 +3843,7 @@ export function playtestLevelClosedLoop(
   }
 
   const maxFrames = opts?.maxFrames ?? 18000;
-  const runner = new ClosedLoopRunner(level, maxFrames);
+  const runner = new ClosedLoopRunner(level, maxFrames, opts);
   let stepsCompleted = 0;
 
   try {

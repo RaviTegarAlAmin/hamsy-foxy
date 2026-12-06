@@ -408,11 +408,33 @@ describe("Act 1-7 Boss: Automaton Corvus Mk. I", () => {
       expect(observedBanterTexts).toContain(line.text);
     }
 
-    // Verify Act 2 world unlock progression on clearing act1-7
+    // Verify Foxy & Hamsy can walk straight along y=660 through boss-exit-seal into exitGate
+    state.foxy.x = 1040;
+    state.foxy.y = 660 - state.foxy.h;
+    state.foxy.vx = 0;
+    state.foxy.vy = 0;
+    state.hamsy.x = 1044;
+    state.hamsy.y = 660 - state.hamsy.h;
+    state.hamsy.vx = 0;
+    state.hamsy.vy = 0;
+    for (let t = 0; t < 240 && state.roomCompleteTimer <= 0; t += 1) {
+      state = stepGame(
+        state,
+        { ...emptyInput(), right: true },
+        { ...emptyInput(), right: true },
+        FIXED_DT,
+      );
+    }
+    expect(state.brassGates.find((g) => g.id === "boss-exit-seal")?.open).toBe(true);
+    expect(state.foxy.x).toBeGreaterThanOrEqual(1335);
+    expect(state.hamsy.x).toBeGreaterThanOrEqual(1335);
+    expect(state.roomCompleteTimer).toBeGreaterThan(0);
+
+    // Verify Act 2 world is unlocked immediately by default (Test-Mode Unlock)
     const act2 = getWorlds().find((w) => w.id === "world_2_gearworks");
     expect(act2).toBeDefined();
     const save = new SaveStore(null);
-    expect(isUnlockRuleSatisfied(act2!.unlockRule, save)).toBe(false);
+    expect(isUnlockRuleSatisfied(act2!.unlockRule, save)).toBe(true);
     save.markStageCleared("act1-7", 5, 110);
     expect(isUnlockRuleSatisfied(act2!.unlockRule, save)).toBe(true);
   });

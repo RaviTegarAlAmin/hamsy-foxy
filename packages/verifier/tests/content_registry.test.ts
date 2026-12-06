@@ -120,12 +120,23 @@ describe("Milestone A — Modular Content Registry & SaveStore", () => {
     const worlds = getWorlds();
     const act2 = worlds.find((w) => w.id === "world_2_gearworks");
     expect(act2).toBeDefined();
-    expect(act2?.unlockRule).toEqual({ type: "stage_clear", stageId: "act1-7" });
+    expect(act2?.unlockRule).toEqual({ type: "free" });
 
-    const progressionStore = new SaveStore(null);
-    expect(isUnlockRuleSatisfied(act2!.unlockRule, progressionStore)).toBe(false);
-    progressionStore.markStageCleared("act1-7", 5, 95);
-    expect(isUnlockRuleSatisfied(act2!.unlockRule, progressionStore)).toBe(true);
+    // Fresh SaveStore must unlock EVERY registered world & stage by default (no Boss 1-7 gate)
+    const freshStore = new SaveStore(null);
+    for (const world of worlds) {
+      expect(
+        isUnlockRuleSatisfied(world.unlockRule, freshStore),
+        `world ${world.id} should be unlocked on fresh SaveStore`,
+      ).toBe(true);
+    }
+    for (const stage of allModules) {
+      const world = worlds.find((w) => w.id === stage.worldId);
+      expect(
+        !world || isUnlockRuleSatisfied(world.unlockRule, freshStore),
+        `stage ${stage.id} should be unlocked on fresh SaveStore`,
+      ).toBe(true);
+    }
 
     let state = createLevelState(0, 3);
     expect(state.levelId).toBe("act1-1");

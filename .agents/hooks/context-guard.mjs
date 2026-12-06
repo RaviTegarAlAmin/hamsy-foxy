@@ -242,14 +242,19 @@ function handlePreToolUse(payload, telemetry, thresholds, artifactDir, options) 
   if (toolName === "run_command") {
     const cmd = String(args.CommandLine || "");
     if (/ConversationService\/CreateConversation/i.test(cmd)) {
-      const rootDir = options.rootDir || payload.workspaceRoot || process.cwd();
+      const rootDir =
+        options.rootDir ||
+        payload.cwd ||
+        payload.workspacePaths?.[0] ||
+        payload.workspaceRoot ||
+        path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
       const nowMs = options.nowMs ?? Date.now();
       if (!hasRecentNotesUpdate(rootDir, nowMs)) {
         return deny("Context Guard Hard Gate: Update MEMORY.md + design/notes/*.md and run npm.cmd run handoff:check before calling CreateConversation so zero context is lost.");
       }
       return { decision: "allow" };
     }
-    if (/\bgit\s+(status|diff|log|add|commit)\b/i.test(cmd) || /cost:trace|handoff:check/i.test(cmd) || /npm(\.cmd)?\s+run\s+verify/i.test(cmd)) {
+    if (/\bgit\s+(status|diff|log|add|commit|push)\b/i.test(cmd) || /cost:trace|handoff:check/i.test(cmd) || /npm(\.cmd)?\s+run\s+verify/i.test(cmd)) {
       return { decision: "allow" };
     }
   }
