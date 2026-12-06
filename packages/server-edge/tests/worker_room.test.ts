@@ -24,14 +24,13 @@ WsCtor.READY_STATE_OPEN ??= 1;
 WsProto.serializeAttachment ??= function (this: object, val: unknown) { wsAttachments.set(this, val); };
 WsProto.deserializeAttachment ??= function (this: object) { return wsAttachments.get(this); };
 
+const { GameRoom, default: worker } = await import("../src/index.js");
 const {
   CHAT_HISTORY_LIMIT,
-  GameRoom,
   ROOM_ALARM_TTL_MS,
-  default: worker,
   evaluateChatRateLimit,
   rewriteRoomRequest,
-} = await import("../src/index.js");
+} = await import("../src/room_utils.js");
 
 const { RoomClient, applySnapshotDelta } = await import("../../client-web/src/net.js");
 

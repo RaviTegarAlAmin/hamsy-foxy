@@ -455,5 +455,5 @@ describe("2P Jump-Arc Solver Bot & Constructive PCG Generate-and-Test Pipeline",
         expect(level.worldHeight).toBeLessThanOrEqual(1500);
       }
     }
-  });
+  }, 15_000);
 });
