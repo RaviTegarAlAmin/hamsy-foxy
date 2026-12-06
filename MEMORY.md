@@ -24,17 +24,18 @@
 - **Scalable Boss Standard (`X-7`)**: Declarative `BossBlueprint` + `state.pluginState.boss`, 4-Beat Formula, `boss_verifier.ts` V2 (`design/notes/boss_and_combat.md`).
 
 ## Verified State (2026-12-06)
-- `npm.cmd run verify` + `npm.cmd run handoff:check`: **PASS** (`0` tsc errors across all 6 workspace packages, **87/87** tests across 13 suites, clean `vite build` + `wrangler deploy --dry-run`).
-- **Milestone J1 (COMPLETE & PUSHED to `origin/main`)**:
-  - Phase 0 (`context-guard.mjs:245` + Hard Gate `git push`, `cost-trace.mjs`, root `dev`/`cf:dry-run`/`deploy:staging`, all worlds/stages `unlockRule: "free"`).
-  - Mode-Smart Co-op Camera (`camera.ts`, `renderer.ts`, `main.ts`, `index.html`) + `dynamic_kinetics.plugin.ts` (`shakeSec=0.95`, `respawnSec=1.8`, `openSec=1.0`, `0.45s` blink).
-  - `1-7` post-boss exit gate fix (`mechanisms.ts:81-89` + `1-7.stage.ts` headroom + `boss_act1.test.ts` 4/4 PASS + Boss camera 0 HUD/bottom clips).
-  - Playtester V3 (`fairness_judge.ts` + `camera_fairness.test.ts` + `playtestWithHumanJitter`), `1-4`–`1-6` redesigned (`1-6` Crow's-Nest `<=310px` separation, Foxy climb & Section 4 drop slot fixed) — ALL `1-1`–`1-6` pass fairness, camera (`solo`/`local2p`/`online`), closed-loop playtester, and jitter!
+- **Milestone J1 (COMPLETE & PUSHED to `origin/main`)**: 87/87 tests across 13 suites, Playtester V3 + Mode-Smart Co-op Camera + `1-4`–`1-7` fixed.
+- **Milestones G1 & G2 (IN PROGRESS — Local commits unpushed)**:
+  - **Foundation (`90abfbd`)**: `gearworks.theme.ts` (`GEARWORKS_THEME_ID = "act2_gearworks"`, registered), Hamsy `ability3` (`REPULSOR +` in `touch.ts`, `KeyO`/`Period` in `main.ts`, generalized Act 2 Complete banner in `renderer.ts` + `index.html`), and modular `polarity_gearworks` plugin (`packages/content/src/props/polarity_gearworks/{types,simulation,render_and_solver}.ts`, all `<= 277` LOC, **7/7** `polarity_gearworks.test.ts` PASS).
+  - **Stages `2-1`–`2-3` (in workspace, uncommitted)**: `act2-1` & `act2-3` **PASS 100%** (validate, headless, solver, closed-loop, fairness, camera `solo`/`local2p`/`online`, human jitter). `act2-2` needs 1-line fix: move `sp-2-2-b` `jetHeight: 110` → `80` (`x: 2430`) so `buildPolaritySolverEdges` doesn't emit a fake 180px `"jump"` edge to `plat-15`.
+  - **Boss `2-7` (*Dynamo Leviathan*, in workspace, uncommitted)**: `dynamo_leviathan.boss.ts` (196 LOC) + `2-7.stage.ts` (234 LOC) + `boss_act2.test.ts` (179 LOC) — **4/4 PASS** (`verifyBossEncounterHeadless` V2, post-boss exit walk, `0` HUD/bottom camera clips).
 
 ## Active Next Milestones (`design/playtester_v3_fairness_and_act2_plan.md`)
-1. **Milestones G1 → G2 — Act 2 *Grand Gearworks* (`2-1`–`2-7`, Unlocked Immediately & Camera/Fairness Verified)**:
-   - **G1**: Build `gearworks.theme.ts`, Hamsy `ability3` (Repulsor `+`), `polarity_gearworks` plugin (`<=350` LOC/file: Magnet-Collar `-` + Repulsor `+`, conveyors, cog-platforms, steam-pistons), and stages `2-1`–`2-6` (**unlocked by default**, `<= 320px` split-lane height, stable rest plates, passing `evaluateStageFairness`, `camera_fairness`, `playtestLevelClosedLoop`, and `playtestWithHumanJitter`) delegating modular slices to `flash` subagents (`Workspace: "share"`) without pushing mid-build.
-   - **G2**: Act 2 Boss `2-7` (*Dynamo Leviathan*, unlocked by default, passing `verifyBossEncounterHeadless` V2 + HUD-safe camera visibility). Run `npm.cmd run verify` + `npm.cmd run handoff:check`, update `MEMORY.md`, and commit cleanly!
+1. **Finish Milestones G1 & G2 (Act 2 *Grand Gearworks*, NO push mid-build)**:
+   - Apply 1-line `sp-2-2-b` fix in `2-2.stage.ts` and confirm `act2_batch1.test.ts` **3/3 PASS**.
+   - Build & verify Stages `2-4`, `2-5`, `2-6` (`<= 340` LOC/file, flush conveyors `speed <= 65`, `cogPlatforms`/`magnetBlocks` `>= 60px` clear, `steamPistons` `jetHeight <= 80` away from high balconies, split-lane `<= 300px`, permanent static rest plates, passing Playtester V3 fairness + camera + closed-loop + human jitter).
+   - Wire all 7 Act 2 stages (`act2-1`–`act2-7`) + `DYNAMO_LEVIATHAN_BLUEPRINT` into `world.manifest.ts` (`unlockRule: { type: "free" }`) & `register_all.ts`; update `content_registry.test.ts` (`getNextStageModule("act1-7") === "act2-1"`, `getNextStageModule("act2-7") === null`) & extend `camera_fairness.test.ts` to cover `act2-1`–`act2-6`.
+   - Run `npm.cmd run verify` & `npm.cmd run handoff:check`, update `MEMORY.md`, and commit cleanly WITHOUT pushing.
 
 ## Key Files & Domain Notes Index
 - **Plans**: `design/playtester_v3_fairness_and_act2_plan.md`, `design/playtester_v2_boss_v2_and_act2_plan.md`, `design/monorepo_and_realtime_plan.md`
