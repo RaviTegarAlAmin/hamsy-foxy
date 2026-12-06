@@ -20,7 +20,7 @@ const ROLE_LABELS: Record<
   hamsy: {
     ability1: "ROLL",
     ability2: "WRENCH / JET",
-    ability3: null,
+    ability3: "REPULSOR +",
   },
 };
 

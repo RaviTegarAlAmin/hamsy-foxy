@@ -79,7 +79,14 @@ export function renderGame(
   if (state.roomCompleteTimer > 0 && !state.actComplete) {
     drawBanner(ctx, "GATE UNLOCKED!", "Advancing deeper into Baron Corvus's Estate...");
   } else if (state.actComplete) {
-    drawBanner(ctx, "ACT COMPLETE!", `Sunseeds: ${state.totalSunseeds} · Press R to Replay or Pick Another Stage`);
+    const actBanner = state.levelId.startsWith("act2-")
+      ? "ACT 2 COMPLETE · GRAND GEARWORKS CLEARED!"
+      : "ACT 1 COMPLETE · COURTYARD CLEARED!";
+    drawBanner(
+      ctx,
+      actBanner,
+      `Sunseeds: ${state.totalSunseeds} · Press R to Replay or Pick Another Stage`,
+    );
   }
 }
 
@@ -704,9 +711,9 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
 
   // Top-right P2 Hamsy HUD
   ctx.fillStyle = "rgba(24, 19, 26, 0.88)";
-  ctx.fillRect(VIEW_W - 236, 12, 222, 52);
+  ctx.fillRect(VIEW_W - 262, 12, 248, 52);
   ctx.strokeStyle = "#ffd452";
-  ctx.strokeRect(VIEW_W - 236, 12, 222, 52);
+  ctx.strokeRect(VIEW_W - 262, 12, 248, 52);
   ctx.drawImage(atlas.hamsyPortrait, VIEW_W - 58, 18);
   ctx.fillStyle = "#ffd452";
   ctx.font = "bold 11px monospace";
@@ -716,11 +723,11 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
   ctx.fillText("♥ ".repeat(state.hamsy.hearts), VIEW_W - 66, 42);
 
   if (state.hamsy.jetpackUnlocked) {
-    const gx = VIEW_W - 224;
+    const gx = VIEW_W - 250;
     ctx.fillStyle = "#2b2226";
-    ctx.fillRect(gx, 48, 152, 9);
+    ctx.fillRect(gx, 48, 178, 9);
     ctx.fillStyle = state.hamsy.jetpackFuel > 0 ? "#ff8533" : "#4a3e44";
-    ctx.fillRect(gx + 1, 49, Math.round(150 * state.hamsy.jetpackFuel), 7);
+    ctx.fillRect(gx + 1, 49, Math.round(176 * state.hamsy.jetpackFuel), 7);
     ctx.fillStyle = "#fff4e0";
     ctx.font = "bold 8px monospace";
     ctx.textAlign = "left";
@@ -732,21 +739,23 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
   } else {
     ctx.fillStyle = "#d9c6a3";
     ctx.font = "9px monospace";
-    ctx.fillText("↓:Roll · Enter or /:Wrench", VIEW_W - 66, 56);
+    ctx.fillText("↓:Roll · /:Wrench · [O] Repulsor+", VIEW_W - 66, 56);
   }
 }
 
 function drawBanner(ctx: CanvasRenderingContext2D, title: string, sub: string): void {
+  const boxW = Math.min(VIEW_W - 120, Math.max(VIEW_W - 340, title.length * 16 + 60));
+  const boxX = (VIEW_W - boxW) / 2;
   ctx.fillStyle = "rgba(15, 12, 20, 0.88)";
-  ctx.fillRect(170, 205, VIEW_W - 340, 118);
+  ctx.fillRect(boxX, 205, boxW, 118);
   ctx.strokeStyle = "#ffd452";
   ctx.lineWidth = 3;
-  ctx.strokeRect(170, 205, VIEW_W - 340, 118);
+  ctx.strokeRect(boxX, 205, boxW, 118);
   ctx.fillStyle = "#ffd452";
-  ctx.font = "bold 26px monospace";
+  ctx.font = "bold 24px monospace";
   ctx.textAlign = "center";
-  ctx.fillText(title, VIEW_W / 2, 255);
+  ctx.fillText(title, VIEW_W / 2, 255, boxW - 28);
   ctx.fillStyle = "#fff4e0";
   ctx.font = "13px monospace";
-  ctx.fillText(sub, VIEW_W / 2, 288);
+  ctx.fillText(sub, VIEW_W / 2, 288, boxW - 28);
 }

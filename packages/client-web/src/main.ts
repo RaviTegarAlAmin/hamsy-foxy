@@ -559,7 +559,10 @@ function readHamsyInput(): PlayerInput {
       keys.has("ShiftRight") ||
       keys.has("KeyM") ||
       (localSwappedToHamsy && keys.has("KeyE")),
-    ability3: keys.has("KeyO") || (localSwappedToHamsy && (keys.has("KeyF") || keys.has("KeyQ"))),
+    ability3:
+      keys.has("KeyO") ||
+      keys.has("Period") ||
+      (localSwappedToHamsy && (keys.has("KeyF") || keys.has("KeyQ"))),
   };
   return mergePlayerInput(kb, touchPad.readInputFor("hamsy"));
 }

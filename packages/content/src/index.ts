@@ -17,3 +17,4 @@ export { ACT1_LEVELS } from "./levels/act1.js";
 
 export * from "./worlds/act1_courtyard/bosses/corvus_doppelganger.boss.js";
 export * from "./props/dynamic_kinetics.plugin.js";
+export * from "./props/polarity_gearworks.plugin.js";
