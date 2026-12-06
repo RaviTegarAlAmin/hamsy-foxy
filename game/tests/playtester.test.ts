@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { resolveStageLevel } from "../src/content/registry.js";
 import {
+  playtestLevelClosedLoop,
   playtestStage1,
   playtestStage2,
   playtestStage3,
@@ -23,4 +25,27 @@ describe("Automated Zero-Teleport Playtester Agent (End-to-End Act 1 Solvability
     expect(res.cleared).toBe(true);
     expect(res.simSeconds).toBeGreaterThan(2);
   });
+});
+
+describe("Closed-Loop Playtester V2 (Real 60Hz Inputs on All Act 1 Standard Stages)", () => {
+  for (const stageId of [
+    "act1-1",
+    "act1-2",
+    "act1-3",
+    "act1-4",
+    "act1-5",
+    "act1-6",
+  ]) {
+    it(
+      `BEATS ${stageId} via playtestLevelClosedLoop with zero non-engine teleports`,
+      () => {
+        const level = resolveStageLevel(stageId);
+        const res = playtestLevelClosedLoop(level);
+        expect(res.notes.join("; "), `${stageId} failed`).toBeTruthy();
+        expect(res.cleared, `${stageId}: ${res.notes.join("; ")}`).toBe(true);
+        expect(res.simSeconds).toBeGreaterThan(2);
+      },
+      25000,
+    );
+  }
 });

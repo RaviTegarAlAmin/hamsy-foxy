@@ -20,6 +20,7 @@ export interface BanterQueueItem {
   speaker: "foxy" | "hamsy" | "corvus";
   text: string;
   duration?: number;
+  priority?: "normal" | "boss";
 }
 
 export interface Rect {
@@ -321,8 +322,10 @@ export interface GameState {
     speaker: "foxy" | "hamsy" | "corvus";
     text: string;
     timer: number;
+    priority?: "normal" | "boss";
   } | null;
   banterQueue: BanterQueueItem[];
+  hitstopTimer: number;
   roomCompleteTimer: number;
   actComplete: boolean;
   isCustomLevel?: boolean;

@@ -1,0 +1,24 @@
+{
+  "context-guard": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/context-guard.mjs",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/context-guard.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

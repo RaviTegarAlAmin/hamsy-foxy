@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssetManager, SpriteAtlas } from "../src/assets.js";
 import { verifyBossEncounterHeadless } from "../src/boss/boss_verifier.js";
+import { getArenaFloorY } from "../src/boss/contraptions.js";
 import {
   ensureBossRuntime,
   handleBossArenaHazardHit,
@@ -16,8 +17,11 @@ import {
   type BossBlueprint,
   type BossStagePropConfig,
 } from "../src/boss/types.js";
+import { resolveStageLevel } from "../src/content/registry.js";
 import {
+  computeCameraTarget,
   createLevelStateFromDef,
+  enqueueBanter,
   handlePlayerHazardHit,
   stepGame,
 } from "../src/engine.js";
@@ -28,8 +32,13 @@ import { renderGame } from "../src/renderer.js";
 import {
   FIXED_DT,
   FOXY_H,
+  FOXY_W,
   HAMSY_H,
+  HAMSY_W,
   type LevelDef,
+  type Rect,
+  VIEW_H,
+  VIEW_W,
   emptyInput,
 } from "../src/types.js";
 
@@ -562,5 +571,276 @@ describe("Co-op Boss Engine (Step 3A)", () => {
     );
     expect(texts.some((t) => t.includes("BARON CORVUS"))).toBe(true);
     expect(texts.some((t) => t.includes("REVIVE"))).toBe(true);
+  });
+
+  it("executes smooth stagger_fall trajectory (0 teleports) and clears projectiles/drones on expose", () => {
+    const bp = makeCorvusTestBlueprint();
+    registerTestBoss(bp);
+    const level = makeTestBossLevel(bp.id);
+    let state = createLevelStateFromDef(level, -1, 0);
+    const rt = ensureBossRuntime(state)!;
+
+    rt.phase = 3;
+    rt.hp = 1;
+    rt.behavior = "telegraph";
+    rt.behaviorTimer = 1.0;
+    rt.x = 500;
+    rt.y = bp.hoverY;
+    rt.projectiles.push({
+      id: "stale-feather",
+      kind: "feather",
+      x: 400,
+      y: 260,
+      vx: 60,
+      vy: 60,
+      r: 7,
+      life: 2.0,
+    });
+    rt.drones.push({
+      id: "stale-drone",
+      x: 420,
+      y: 350,
+      vx: 0,
+      targetX: 420,
+      life: 4.0,
+      distractedTimer: 0,
+    });
+
+    // Foxy steps onto condenser-plate-1 (x=510..554, y=412) -> exposes boss into stagger_fall
+    state.foxy.x = 515;
+    state.foxy.y = 412 - FOXY_H;
+    state.foxy.onGround = true;
+
+    state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    expect(rt.behavior).toBe("stagger_fall");
+    expect(rt.projectiles).toEqual([]);
+    expect(rt.drones).toEqual([]);
+
+    let maxDelta = 0;
+    for (let i = 0; i < 45 && ensureBossRuntime(state)!.behavior === "stagger_fall"; i += 1) {
+      const prevX = rt.x;
+      const prevY = rt.y;
+      state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+      maxDelta = Math.max(maxDelta, Math.hypot(rt.x - prevX, rt.y - prevY));
+    }
+
+    expect(maxDelta).toBeLessThanOrEqual(28);
+    expect(rt.behavior).toBe("vulnerable");
+  });
+
+  it("locks searchlight_dive reticle at 0.25s and requires spatial overlap on decoy_anvil", () => {
+    const bp = makeCorvusTestBlueprint();
+    registerTestBoss(bp);
+    const level = makeTestBossLevel(bp.id);
+    let state = createLevelStateFromDef(level, -1, 0);
+    const rt = ensureBossRuntime(state)!;
+
+    // 1. Reticle lock at 0.25s freezes targetX/targetY even if Foxy moves away
+    rt.behavior = "telegraph";
+    rt.activeAttackKind = "searchlight_dive";
+    rt.behaviorTimer = 0.55;
+    rt.diveLocked = false;
+    rt.x = 600;
+    rt.y = bp.hoverY;
+    state.foxy.x = 180;
+    state.foxy.y = 420 - FOXY_H;
+
+    state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    expect(rt.diveLocked).toBe(false);
+    expect(rt.targetX).toBeLessThan(220);
+
+    for (let i = 0; i < 25 && !rt.diveLocked; i += 1) {
+      state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    }
+    expect(rt.diveLocked).toBe(true);
+    const lockedX = rt.targetX;
+    const lockedY = rt.targetY;
+
+    // Move Foxy far across the arena -> locked reticle must stay frozen
+    state.foxy.x = 760;
+    for (let i = 0; i < 12 && rt.behavior === "telegraph"; i += 1) {
+      state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+      expect(rt.targetX).toBe(lockedX);
+      expect(rt.targetY).toBe(lockedY);
+    }
+
+    // 2. Strict spatial overlap on decoy_anvil: decoy off anvil does not expose
+    let farState = createLevelStateFromDef(level, -1, 0);
+    const farRt = ensureBossRuntime(farState)!;
+    farRt.behavior = "telegraph";
+    farRt.activeAttackKind = "searchlight_dive";
+    farRt.behaviorTimer = 0.4;
+    farRt.x = 520;
+    farRt.y = bp.hoverY;
+    farState.decoy = { x: 520, y: 402, timer: 5.0 };
+    farState.foxy.x = 760;
+    for (let i = 0; i < 90; i += 1) {
+      farState = stepGame(farState, emptyInput(), emptyInput(), FIXED_DT);
+    }
+    expect(farRt.behavior).not.toBe("stagger_fall");
+    expect(farRt.behavior).not.toBe("vulnerable");
+
+    // 3. Decoy on anvil-1 baits dive, and only exposes upon overlapping anvilZone (not mid-air)
+    let baitState = createLevelStateFromDef(level, -1, 0);
+    const baitRt = ensureBossRuntime(baitState)!;
+    baitRt.behavior = "telegraph";
+    baitRt.activeAttackKind = "searchlight_dive";
+    baitRt.behaviorTimer = 0.35;
+    baitRt.x = 300;
+    baitRt.y = 160;
+    baitState.decoy = { x: 326, y: 402, timer: 5.0 };
+
+    baitState = stepGame(baitState, emptyInput(), emptyInput(), FIXED_DT);
+    expect(baitRt.behavior).toBe("telegraph");
+
+    let sawAttackBeforeStagger = false;
+    for (let i = 0; i < 90 && ensureBossRuntime(baitState)!.behavior !== "vulnerable"; i += 1) {
+      baitState = stepGame(baitState, emptyInput(), emptyInput(), FIXED_DT);
+      const curRt = ensureBossRuntime(baitState)!;
+      if (curRt.behavior === "attack" && curRt.y + bp.hitboxSize.h < 388) {
+        sawAttackBeforeStagger = true;
+      }
+    }
+    expect(sawAttackBeforeStagger).toBe(true);
+    expect(baitRt.behavior).toBe("vulnerable");
+  });
+
+  it("includes tunnel_roof tops in getArenaFloorY (y=660 in act1-7, zero burial)", () => {
+    const level = resolveStageLevel("act1-7");
+    const state = createLevelStateFromDef(level, -1, 0);
+    const rt = ensureBossRuntime(state)!;
+    const bp = getBossBlueprint(rt.bossId)!;
+
+    // Central wheel alcove tunnel_roof (x=684..756, y=660) and left tunnel_roof (x=448..684, y=660)
+    expect(getArenaFloorY(state, rt, 720, 310, bp.hitboxSize.w)).toBe(660);
+    expect(getArenaFloorY(state, rt, 510, 310, bp.hitboxSize.w)).toBe(660);
+    expect(getArenaFloorY(state, rt, 566, 510, bp.hitboxSize.w)).toBe(660);
+
+    // Settled boss on tunnel_roof sits cleanly at y = 660 - hitboxSize.h with zero platform overlap
+    const settledY = 660 - bp.hitboxSize.h;
+    const bossBox: Rect = {
+      x: 720 - bp.hitboxSize.w / 2 + 2,
+      y: settledY + 2,
+      w: bp.hitboxSize.w - 4,
+      h: bp.hitboxSize.h - 4,
+    };
+    for (const p of state.platforms) {
+      const ox = Math.min(bossBox.x + bossBox.w, p.x + p.w) - Math.max(bossBox.x, p.x);
+      const oy = Math.min(bossBox.y + bossBox.h, p.y + p.h) - Math.max(bossBox.y, p.y);
+      expect(ox > 2 && oy > 2).toBe(false);
+    }
+  });
+
+  it("settles mid-air Winded Bubble smoothly down onto solid platform top", () => {
+    const bp = makeCorvusTestBlueprint();
+    registerTestBoss(bp);
+    const level = makeTestBossLevel(bp.id);
+    let state = createLevelStateFromDef(level, -1, 0);
+    const rt = ensureBossRuntime(state)!;
+
+    // Knock Foxy down while airborne above y=420 stone deck
+    state.foxy.x = 200;
+    state.foxy.y = 220;
+    state.foxy.hearts = 1;
+    state.foxy.invulnTimer = 0;
+
+    expect(handleBossArenaHazardHit(state, "foxy", "boss_attack")).toBe(true);
+    expect(rt.winded.foxy).toBeGreaterThan(0);
+    expect(rt.windedAnchors?.foxy?.grounded).toBe(false);
+
+    for (let i = 0; i < 75 && !rt.windedAnchors?.foxy?.grounded; i += 1) {
+      state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    }
+
+    expect(rt.windedAnchors?.foxy?.grounded).toBe(true);
+    expect(state.foxy.y + FOXY_H).toBe(420);
+  });
+
+  it("triggers 80ms hitstopTimer on boss strike and protects boss banter from prop banter overwrites", () => {
+    const bp = makeCorvusTestBlueprint();
+    registerTestBoss(bp);
+    const level = makeTestBossLevel(bp.id);
+    let state = createLevelStateFromDef(level, -1, 0);
+    const rt = ensureBossRuntime(state)!;
+
+    // Verify 80ms hitstopTimer on strike
+    rt.behavior = "vulnerable";
+    rt.staggerTimer = 3.0;
+    rt.maxStaggerTimer = 5.8;
+    const wheel = state.valves.find((v) => v.id === "wheel-p1")!;
+    wheel.activated = true;
+    wheel.progress = 1;
+
+    state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    expect(rt.hp).toBe(2);
+    expect(state.hitstopTimer).toBeCloseTo(0.08, 3);
+
+    const frozenElapsed = state.elapsedSec;
+    state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    expect(state.elapsedSec).toBe(frozenElapsed);
+
+    // Wait out hitstop & verify protected boss banter cannot be overwritten by Decoy/Fuel Nut prop banter
+    for (let i = 0; i < 6; i += 1) {
+      state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    }
+    expect(state.elapsedSec).toBeGreaterThan(frozenElapsed);
+
+    enqueueBanter(
+      state,
+      {
+        speaker: "corvus",
+        text: "BOSS_PRIORITY_BANTER",
+        duration: 3.0,
+        priority: "boss",
+      },
+      true,
+    );
+    state.foxy.decoyCooldown = 0;
+    state.hamsy.x = 640;
+    state.hamsy.y = 396;
+    state = stepGame(
+      state,
+      { ...emptyInput(), ability3: true },
+      emptyInput(),
+      FIXED_DT,
+    );
+    expect(state.decoy).not.toBeNull();
+    expect(state.activeBanter?.text).toBe("BOSS_PRIORITY_BANTER");
+    expect(state.activeBanter?.priority).toBe("boss");
+  });
+
+  it("frames boss with 0.35 weight in computeCameraTarget and keeps boss + players in view", () => {
+    const foxy: Rect = { x: 400, y: 400, w: FOXY_W, h: FOXY_H };
+    const hamsy: Rect = { x: 400, y: 400, w: HAMSY_W, h: HAMSY_H };
+    const boss: Rect = { x: 600, y: 260, w: 68, h: 74 };
+
+    const cam = computeCameraTarget(foxy, hamsy, 2000, 1000, boss);
+    const playersMidX = (foxy.x + foxy.w / 2 + hamsy.x + hamsy.w / 2) / 2;
+    const playersMidY = (foxy.y + foxy.h / 2 + hamsy.y + hamsy.h / 2) / 2;
+    const expectedMidX = 0.65 * playersMidX + 0.35 * (boss.x + boss.w / 2);
+    const expectedMidY = 0.65 * playersMidY + 0.35 * (boss.y + boss.h / 2);
+
+    expect(cam.zoom).toBe(1);
+    expect(cam.x + VIEW_W / 2).toBeCloseTo(expectedMidX, 2);
+    expect(cam.y + VIEW_H / 2).toBeCloseTo(expectedMidY, 2);
+
+    // Wide arena spread zooms out cleanly to keep Foxy, Hamsy, and Boss inside view
+    const wideFoxy: Rect = { x: 150, y: 608, w: FOXY_W, h: FOXY_H };
+    const wideHamsy: Rect = { x: 1180, y: 638, w: HAMSY_W, h: HAMSY_H };
+    const wideBoss: Rect = { x: 680, y: 180, w: 68, h: 74 };
+    const wideCam = computeCameraTarget(wideFoxy, wideHamsy, 1440, 760, wideBoss);
+    const visW = VIEW_W / wideCam.zoom;
+    const visH = VIEW_H / wideCam.zoom;
+
+    expect(wideCam.zoom).toBeGreaterThanOrEqual(0.66);
+    expect(wideCam.zoom).toBeLessThan(1.0);
+    for (const r of [wideFoxy, wideHamsy, wideBoss]) {
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
+      expect(cx).toBeGreaterThanOrEqual(wideCam.x);
+      expect(cx).toBeLessThanOrEqual(wideCam.x + visW);
+      expect(cy).toBeGreaterThanOrEqual(wideCam.y);
+      expect(cy).toBeLessThanOrEqual(wideCam.y + visH);
+    }
   });
 });

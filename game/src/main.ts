@@ -1,5 +1,6 @@
 import { AssetManager } from "./assets.js";
 import { ProceduralAudio } from "./audio.js";
+import type { BossBehaviorState, BossRuntimeState } from "./boss/types.js";
 import { RoomChatWidget } from "./chat.js";
 import {
   getAllStageModules,
@@ -538,6 +539,11 @@ function triggerAudioForStep(
     openGates: number;
     foxyInvuln: number;
     hamsyInvuln: number;
+    foxyHearts: number;
+    hamsyHearts: number;
+    bossBehavior: BossBehaviorState | null;
+    bossHitCount: number;
+    bossAttackKind: string | null;
   },
   next: GameState,
 ): void {
@@ -552,11 +558,39 @@ function triggerAudioForStep(
   if (next.totalSunseeds > prev.sunseeds) audio.playSunseed();
   const nextOpenGates = next.brassGates.filter((g) => g.open).length;
   if (nextOpenGates > prev.openGates) audio.playGateOpen();
-  if (
-    (prev.foxyInvuln <= 0 && next.foxy.invulnTimer > 0.8) ||
-    (prev.hamsyInvuln <= 0 && next.hamsy.invulnTimer > 0.8)
-  ) {
-    audio.playCrowAlert();
+
+  const foxyHurt =
+    next.foxy.hearts < prev.foxyHearts ||
+    (prev.foxyInvuln <= 0 && next.foxy.invulnTimer > 0.8);
+  const hamsyHurt =
+    next.hamsy.hearts < prev.hamsyHearts ||
+    (prev.hamsyInvuln <= 0 && next.hamsy.invulnTimer > 0.8);
+  if (foxyHurt || hamsyHurt) {
+    if (next.stageKind === "boss") {
+      audio.playPlayerHurt();
+    } else {
+      audio.playCrowAlert();
+    }
+  }
+
+  const nextBoss = next.pluginState?.boss as Partial<BossRuntimeState> | undefined;
+  if (nextBoss && typeof nextBoss.behavior === "string" && prev.bossBehavior !== null) {
+    const nextHitCount = nextBoss.hitCount ?? 0;
+    if (nextHitCount > prev.bossHitCount) {
+      audio.playBossHit();
+    }
+    if (nextBoss.behavior !== prev.bossBehavior) {
+      const atkKind = nextBoss.activeAttackKind ?? prev.bossAttackKind ?? "radial_volley";
+      if (nextBoss.behavior === "telegraph") {
+        audio.playBossTelegraph(atkKind);
+      } else if (nextBoss.behavior === "attack") {
+        audio.playBossAttack(atkKind);
+      } else if (nextBoss.behavior === "stagger_fall") {
+        audio.playBossStagger();
+      } else if (nextBoss.behavior === "defeated") {
+        audio.playBossDefeat();
+      }
+    }
   }
 }
 
@@ -592,6 +626,7 @@ function frame(now: number): void {
         const foxyIn = readFoxyInput();
         const hamsyIn =
           roomClient.role === "foxy" ? remoteHamsyInput : readHamsyInput();
+        const prevBoss = state.pluginState?.boss as Partial<BossRuntimeState> | undefined;
         const prevAudioSnap = {
           foxyOnGround: state.foxy.onGround,
           hamsyOnGround: state.hamsy.onGround,
@@ -601,6 +636,13 @@ function frame(now: number): void {
           openGates: state.brassGates.filter((g) => g.open).length,
           foxyInvuln: state.foxy.invulnTimer,
           hamsyInvuln: state.hamsy.invulnTimer,
+          foxyHearts: state.foxy.hearts,
+          hamsyHearts: state.hamsy.hearts,
+          bossBehavior: (typeof prevBoss?.behavior === "string"
+            ? prevBoss.behavior
+            : null) as BossBehaviorState | null,
+          bossHitCount: prevBoss?.hitCount ?? 0,
+          bossAttackKind: prevBoss?.activeAttackKind ?? null,
         };
         const prevLevelId = state.levelId;
         state = stepGame(state, foxyIn, hamsyIn, FIXED_DT);

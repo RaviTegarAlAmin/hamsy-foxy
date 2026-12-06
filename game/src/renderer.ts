@@ -463,6 +463,10 @@ function drawEntities(
     : Math.floor(f.animTime) % 2 === 0
       ? atlas.foxyRunA
       : atlas.foxyRunB;
+  ctx.save();
+  if (f.invulnTimer > 0) {
+    ctx.globalAlpha = Math.floor(state.elapsedSec * 18) % 2 === 0 ? 0.35 : 1.0;
+  }
   blitCentered(
     ctx,
     fSprite,
@@ -472,9 +476,14 @@ function drawEntities(
     f.facing,
     1,
   );
+  ctx.restore();
 
   // Hamsy (reusable cached animation frames — runs briskly inside Brass Hamster Wheel!)
   const h = state.hamsy;
+  ctx.save();
+  if (h.invulnTimer > 0) {
+    ctx.globalAlpha = Math.floor(state.elapsedSec * 18) % 2 === 0 ? 0.35 : 1.0;
+  }
   if (h.rolling) {
     blitCentered(ctx, atlas.hamsyRoll, h.x + h.w / 2, h.y + h.h / 2, h.rollAngle);
   } else {
@@ -508,6 +517,7 @@ function drawEntities(
       }
     }
   }
+  ctx.restore();
 
   // Particles
   for (const p of state.particles) {

@@ -1,4 +1,5 @@
 import { FUEL_NUT_CONFIG } from "../props/fuel_nut.js";
+import { getMechanicPlugins } from "../props/plugin.js";
 import {
   FIXED_DT,
   FOXY_H,
@@ -6,6 +7,8 @@ import {
   HAMSY_H,
   HAMSY_ROLL_H,
   HAMSY_W,
+  type CharacterId,
+  type GameState,
   type LevelDef,
   type Platform,
   type Rect,
@@ -31,12 +34,16 @@ export const ENGINE_PHYSICS = {
   maxFall: 560,
   foxyRunSpeed: 218,
   foxyJumpVy: -410,
+  foxyGroundAccel: 16,
   foxyAirControl: 4.5,
   shadowDashSpeed: 355,
   shadowDashDurationSec: 0.14,
   hamsyRunSpeed: 184,
   hamsyRollSpeed: 260,
   hamsyJumpVy: -345,
+  hamsyGroundAccel: 16,
+  hamsyAirControl: 16,
+  hamsyRollAccel: 10,
   foxTossVx: 205,
   foxTossVy: -480,
   /** Hamsy launches from `f.y - h.h - 2`, i.e. FOXY_H + 2 px above Foxy's floor. */
@@ -67,6 +74,179 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
 
 function sameRect(a: Rect, b: Rect): boolean {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+/**
+ * Deterministic 60Hz ground acceleration integration matching `engine.ts`:
+ *   vx += (runSpeed - vx) * Math.min(1, dt * groundAccel);
+ *   x += vx * dt;
+ * Returns the maximum achievable horizontal takeoff velocity `vx` after traversing `runwayPx`.
+ */
+export function computeMaxTakeoffVx(
+  runSpeed: number,
+  groundAccel: number,
+  runwayPx: number,
+): number {
+  if (runwayPx <= 0 || runSpeed <= 0 || groundAccel <= 0) return 0;
+  let vx = 0;
+  let x = 0;
+  const alpha = Math.min(1, FIXED_DT * groundAccel);
+  for (let frame = 0; frame < 600; frame += 1) {
+    vx += (runSpeed - vx) * alpha;
+    x += vx * FIXED_DT;
+    if (x >= runwayPx) {
+      return vx;
+    }
+  }
+  return vx;
+}
+
+/**
+ * Collects initial/static solid colliders from all registered MechanicPlugins for a `LevelDef`.
+ * Prefers `plugin.getStaticSolids(level, who)` and falls back to `plugin.getSolids(initialState, who)`
+ * for plugins that only implement the runtime hook.
+ */
+export function getPluginSolidsForLevel(
+  level: LevelDef,
+  who?: CharacterId,
+): Rect[] {
+  const solids: Rect[] = [];
+  for (const plugin of getMechanicPlugins()) {
+    if (plugin.getStaticSolids) {
+      solids.push(...plugin.getStaticSolids(level, who));
+    } else if (plugin.getSolids) {
+      const stubState = {
+        levelIndex: -1,
+        levelId: level.id,
+        levelTitle: level.title,
+        themeId: level.themeId,
+        stageKind: level.stageKind,
+        worldWidth: level.worldWidth,
+        worldHeight: level.worldHeight,
+        elapsedSec: 0,
+        platforms: level.platforms,
+        gearBridges: level.gearBridges.map((b) => ({
+          ...b,
+          extended: b.defaultExtended,
+          progress: b.defaultExtended ? 1 : 0,
+        })),
+        brassGates: level.brassGates,
+        valves: level.valves,
+        plates: level.plates,
+        birdRopes: level.birdRopes,
+        hazards: level.hazards,
+        sentries: level.sentries,
+        sunseeds: level.sunseeds,
+        fuelNuts: level.fuelNuts,
+        checkpoints: level.checkpoints,
+        exitGate: level.exitGate,
+        pluginState: level.pluginProps
+          ? structuredClone(level.pluginProps)
+          : undefined,
+      } as unknown as GameState;
+      solids.push(...plugin.getSolids(stubState, who));
+    }
+  }
+  return solids;
+}
+
+/**
+ * Returns all initial solid colliders for a `LevelDef` (`platforms`, `defaultExtended` `gearBridges`,
+ * and active plugin solids), optionally excluding a specific dynamic solid ID or rect list.
+ */
+export function getLevelStaticSolids(
+  level: LevelDef,
+  who?: CharacterId,
+  options?: { ignoreDynamicId?: string; ignoreRects?: Rect[] },
+): Rect[] {
+  const solids: Rect[] = [...level.platforms];
+  for (const b of level.gearBridges) {
+    if (b.defaultExtended) {
+      solids.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+  }
+  const ignoreId = options?.ignoreDynamicId;
+  const ignoreRects = options?.ignoreRects;
+  for (const s of getPluginSolidsForLevel(level, who)) {
+    const dynId = (s as Rect & { id?: string }).id;
+    if (ignoreId !== undefined && dynId === ignoreId) continue;
+    if (ignoreRects && ignoreRects.some((ir) => sameRect(ir, s))) continue;
+    solids.push(s);
+  }
+  return solids;
+}
+
+export interface RunwaySurfaceCandidate {
+  x: number;
+  w: number;
+  topY: number;
+  isTunnel?: boolean;
+  headroom?: number;
+}
+
+/**
+ * Computes contiguous unobstructed flat runway `[minX, maxX]` around `surface`
+ * by walking flush abutting surfaces at the same elevation (`|dy| <= 2px`).
+ */
+export function computeSurfaceRunwayBounds(
+  surface: RunwaySurfaceCandidate,
+  allSurfaces: ReadonlyArray<RunwaySurfaceCandidate>,
+  level: LevelDef,
+  role: CharacterId,
+): { minX: number; maxX: number } {
+  let minX = surface.x;
+  let maxX = surface.x + surface.w;
+  const bodyH = role === "foxy" ? FOXY_H : HAMSY_ROLL_H;
+  const solids = [...getLevelStaticSolids(level, role), ...level.brassGates];
+
+  const corridorClear = (xLeft: number, xRight: number): boolean => {
+    const corr: Rect = {
+      x: Math.min(xLeft, xRight) - 2,
+      y: surface.topY - bodyH + 2,
+      w: Math.max(4, Math.abs(xRight - xLeft) + 4),
+      h: Math.max(4, bodyH - 4),
+    };
+    if (solids.some((s) => rectsOverlap(corr, s))) return false;
+    if (level.hazards.some((h) => rectsOverlap(corr, h))) return false;
+    return true;
+  };
+
+  const canUse = (cand: RunwaySurfaceCandidate): boolean => {
+    if (Math.abs(cand.topY - surface.topY) > 2) return false;
+    if (role === "foxy") {
+      if (cand.isTunnel) return false;
+      if (cand.headroom !== undefined && cand.headroom < FOXY_H) return false;
+    } else if (cand.headroom !== undefined && cand.headroom < HAMSY_ROLL_H) {
+      return false;
+    }
+    return true;
+  };
+
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const cand of allSurfaces) {
+      if (!canUse(cand)) continue;
+      if (
+        cand.x < minX &&
+        cand.x + cand.w >= minX - 4 &&
+        corridorClear(cand.x + cand.w, minX)
+      ) {
+        minX = cand.x;
+        expanded = true;
+      }
+      if (
+        cand.x + cand.w > maxX &&
+        cand.x <= maxX + 4 &&
+        corridorClear(maxX, cand.x)
+      ) {
+        maxX = cand.x + cand.w;
+        expanded = true;
+      }
+    }
+  }
+
+  return { minX, maxX };
 }
 
 /**
@@ -345,8 +525,14 @@ export function simulateParabolicArc(
       y + h >= targetRect.y
     ) {
       const landY = targetRect.y - h;
-      points.push({ x, y: landY, frame });
-      return { reached: true, points, peakY };
+      const landedRect: Rect = { x, y: landY, w, h };
+      const blockedAtLand =
+        hazards.some((haz) => rectsOverlap(landedRect, haz)) ||
+        solids.some((s) => !sameRect(s, targetRect) && rectsOverlap(landedRect, s));
+      if (!blockedAtLand) {
+        points.push({ x, y: landY, frame });
+        return { reached: true, points, peakY };
+      }
     }
 
     for (const haz of hazards) {
@@ -364,8 +550,14 @@ export function simulateParabolicArc(
           prevBottom <= s.y + 6
         ) {
           const landY = s.y - h;
-          points.push({ x, y: landY, frame });
-          return { reached: true, points, peakY };
+          const landedRect: Rect = { x, y: landY, w, h };
+          const blockedAtLand =
+            hazards.some((haz) => rectsOverlap(landedRect, haz)) ||
+            solids.some((other) => !sameRect(other, s) && rectsOverlap(landedRect, other));
+          if (!blockedAtLand) {
+            points.push({ x, y: landY, frame });
+            return { reached: true, points, peakY };
+          }
         }
         points.push({ x, y, frame });
         return { reached: false, blockedBy: s, points, peakY };
@@ -380,6 +572,263 @@ export function simulateParabolicArc(
   }
 
   return { reached: false, blockedBy: "out_of_bounds", points, peakY };
+}
+
+export interface BodyTrajectoryTarget {
+  x: number;
+  w: number;
+  topY: number;
+}
+
+export interface BodyTrajectoryOptions {
+  startX: number;
+  startY: number;
+  w: number;
+  h: number;
+  vx: number;
+  vy: number;
+  target: BodyTrajectoryTarget;
+  who?: CharacterId;
+  maxFrames?: number;
+  /** Optional horizontal steering profile once airborne */
+  steerVx?: number;
+  airControl?: number;
+  /** If set, hold vx=0 until feet rise above target.topY - 2, then steer toward steerVx */
+  delayedSteer?: boolean;
+  /** Optional Foxy single air-dash at jump apex */
+  airDashDir?: 1 | -1;
+  /** Optional Hamsy Acorn Nut-Jetpack burn */
+  jetpackSteerDir?: 1 | -1;
+  /** Minimum horizontal overlap required on landing surface */
+  minLandingOverlap?: number;
+  /** Optional frame index to release jump button for a short-hop (`vy *= 0.55` once while `vy < -120`) */
+  releaseJumpFrame?: number;
+  /** Optional explicit dynamic solid ID (e.g. heavy_drop trapPlatform) excluded from collisions */
+  ignoreDynamicId?: string;
+  /** Optional explicit solid rects excluded from collisions */
+  ignoreRects?: Rect[];
+  /** If true, treat BrassGates as hard blocking solids instead of trackable unlockable gates */
+  treatGatesAsSolids?: boolean;
+}
+
+export interface BodyTrajectoryOutcome {
+  reached: boolean;
+  gateId?: string;
+  landX?: number;
+}
+
+/**
+ * Simulates a discrete 60Hz Euler trajectory matching `engine.ts` `moveAndCollide`
+ * (X-then-Y axis resolution) against static platforms, `defaultExtended` `gearBridges`,
+ * active plugin solids (`fallingBlocks`, `trapPlatforms`), hazards, and brass gates.
+ */
+export function simulateBodyTrajectory(
+  level: LevelDef,
+  opts: BodyTrajectoryOptions,
+): BodyTrajectoryOutcome {
+  const inferredWho: CharacterId =
+    opts.who ?? (opts.w === FOXY_W ? "foxy" : "hamsy");
+  const defaultAirControl =
+    inferredWho === "foxy"
+      ? ENGINE_PHYSICS.foxyAirControl
+      : ENGINE_PHYSICS.hamsyAirControl;
+  const {
+    w,
+    h,
+    target,
+    maxFrames = 170,
+    steerVx,
+    airControl = defaultAirControl,
+    delayedSteer = false,
+    airDashDir,
+    jetpackSteerDir,
+    minLandingOverlap = 6,
+    releaseJumpFrame,
+    ignoreDynamicId,
+    ignoreRects,
+    treatGatesAsSolids = false,
+  } = opts;
+
+  const baseSolids = getLevelStaticSolids(level, inferredWho, {
+    ignoreDynamicId,
+    ignoreRects,
+  });
+  const solids = treatGatesAsSolids
+    ? [...baseSolids, ...level.brassGates]
+    : baseSolids;
+
+  const hitsSolid = (rect: Rect): boolean =>
+    solids.some((s) => rectsOverlap(rect, s));
+  const hitsHazard = (rect: Rect): boolean =>
+    level.hazards.some((hz) => rectsOverlap(rect, hz));
+  const getBlockingGates = (rect: Rect): string[] => {
+    if (treatGatesAsSolids) return [];
+    const ids: string[] = [];
+    for (const g of level.brassGates) {
+      if (rectsOverlap(rect, g)) ids.push(g.id);
+    }
+    return ids;
+  };
+
+  let x = opts.startX;
+  let y = opts.startY;
+  let vx = opts.vx;
+  let vy = opts.vy;
+
+  const startRect: Rect = { x, y, w, h };
+  if (hitsSolid(startRect) || hitsHazard(startRect)) {
+    return { reached: false };
+  }
+
+  let dashUsed = false;
+  let dashTimer = 0;
+  let jumpReleased = false;
+  let jetpackFuel = jetpackSteerDir !== undefined ? 1 : 0;
+  const crossedGates = new Set<string>();
+  const targetMinX = target.x;
+  const targetMaxX = target.x + target.w;
+
+  for (let frame = 0; frame < maxFrames; frame += 1) {
+    if (jetpackSteerDir !== undefined) {
+      const feetAboveTarget = y + h <= target.topY - 4;
+      if (jetpackFuel > 0.01 && !feetAboveTarget) {
+        vy = Math.max(
+          FUEL_NUT_CONFIG.jetpackMaxRiseSpeed,
+          vy - FUEL_NUT_CONFIG.jetpackThrust * FIXED_DT,
+        );
+        jetpackFuel = Math.max(
+          0,
+          jetpackFuel - FIXED_DT * FUEL_NUT_CONFIG.jetpackBurnRate,
+        );
+        if (jetpackFuel <= 0.01) jetpackFuel = 0;
+        const targetVx =
+          y + h <= target.topY + 26
+            ? jetpackSteerDir * ENGINE_PHYSICS.hamsyRunSpeed
+            : 0;
+        vx +=
+          (targetVx - vx) *
+          Math.min(1, FIXED_DT * ENGINE_PHYSICS.hamsyAirControl);
+      } else {
+        const targetVx = jetpackSteerDir * ENGINE_PHYSICS.hamsyRunSpeed;
+        vx +=
+          (targetVx - vx) *
+          Math.min(1, FIXED_DT * ENGINE_PHYSICS.hamsyAirControl);
+        vy = Math.min(
+          ENGINE_PHYSICS.maxFall,
+          vy + ENGINE_PHYSICS.gravity * FIXED_DT,
+        );
+      }
+    } else if (airDashDir !== undefined) {
+      if (!dashUsed && vy + ENGINE_PHYSICS.gravity * FIXED_DT >= 0) {
+        dashUsed = true;
+        dashTimer = ENGINE_PHYSICS.shadowDashDurationSec;
+        vx = airDashDir * ENGINE_PHYSICS.shadowDashSpeed;
+        vy = 0;
+      }
+      if (dashTimer > 0) {
+        dashTimer = Math.max(0, dashTimer - FIXED_DT);
+        vx = airDashDir * ENGINE_PHYSICS.shadowDashSpeed;
+        vy = 0;
+      } else {
+        const desiredVx = airDashDir * ENGINE_PHYSICS.foxyRunSpeed;
+        vx +=
+          (desiredVx - vx) *
+          Math.min(1, FIXED_DT * ENGINE_PHYSICS.foxyAirControl);
+        vy = Math.min(
+          ENGINE_PHYSICS.maxFall,
+          vy + ENGINE_PHYSICS.gravity * FIXED_DT,
+        );
+      }
+    } else {
+      if (delayedSteer && steerVx !== undefined) {
+        const desiredVx = y + h <= target.topY - 2 ? steerVx : 0;
+        vx += (desiredVx - vx) * Math.min(1, FIXED_DT * airControl);
+      } else if (steerVx !== undefined) {
+        vx += (steerVx - vx) * Math.min(1, FIXED_DT * airControl);
+      }
+      if (
+        releaseJumpFrame !== undefined &&
+        !jumpReleased &&
+        frame >= releaseJumpFrame &&
+        vy < -120
+      ) {
+        vy *= 0.55;
+        jumpReleased = true;
+      }
+      vy = Math.min(
+        ENGINE_PHYSICS.maxFall,
+        vy + ENGINE_PHYSICS.gravity * FIXED_DT,
+      );
+    }
+
+    // Move X + resolve solid walls
+    x += vx * FIXED_DT;
+    const bodyX: Rect = { x, y, w, h };
+    if (hitsHazard(bodyX)) return { reached: false };
+    for (const gId of getBlockingGates(bodyX)) {
+      crossedGates.add(gId);
+      if (crossedGates.size > 1) return { reached: false };
+    }
+    for (const s of solids) {
+      if (rectsOverlap(bodyX, s)) {
+        if (vx > 0) x = s.x - w;
+        else if (vx < 0) x = s.x + s.w;
+        vx = 0;
+        bodyX.x = x;
+      }
+    }
+
+    // Move Y + check target landing + resolve solid ceilings/floors
+    const prevBottom = y + h;
+    y += vy * FIXED_DT;
+    const bodyY: Rect = { x, y, w, h };
+
+    if (hitsHazard(bodyY)) return { reached: false };
+    for (const gId of getBlockingGates(bodyY)) {
+      crossedGates.add(gId);
+      if (crossedGates.size > 1) return { reached: false };
+    }
+
+    const overlapW = Math.min(x + w, targetMaxX) - Math.max(x, targetMinX);
+    if (
+      vy >= 0 &&
+      overlapW >= Math.min(minLandingOverlap, target.w * 0.5) &&
+      prevBottom <= target.topY + 6 &&
+      y + h >= target.topY
+    ) {
+      const landedRect: Rect = { x, y: target.topY - h, w, h };
+      if (!hitsSolid(landedRect) && !hitsHazard(landedRect)) {
+        const gateId =
+          crossedGates.size === 1 ? [...crossedGates][0] : undefined;
+        return { reached: true, gateId, landX: x };
+      }
+    }
+
+    let hitFloor = false;
+    for (const s of solids) {
+      if (rectsOverlap(bodyY, s)) {
+        if (vy > 0) {
+          y = s.y - h;
+          vy = 0;
+          hitFloor = true;
+        } else if (vy < 0) {
+          y = s.y + s.h;
+          vy = 0;
+        }
+        bodyY.y = y;
+      }
+    }
+
+    if (hitFloor) {
+      return { reached: false };
+    }
+
+    if (y > level.worldHeight + 40 || x < -50 || x > level.worldWidth + 50) {
+      return { reached: false };
+    }
+  }
+
+  return { reached: false };
 }
 
 function isBoundaryPlatform(p: Platform, level: LevelDef): boolean {
@@ -508,7 +957,7 @@ export function checkHeadroomClearance(level: LevelDef): ClearanceViolation[] {
     }
   }
 
-  // 2. Collect all walkable surfaces (non-boundary platforms + gear bridges)
+  // 2. Collect all walkable surfaces (non-boundary platforms + gear bridges + walkable plugin solids)
   interface WalkSurface {
     id: string;
     x: number;
@@ -517,6 +966,7 @@ export function checkHeadroomClearance(level: LevelDef): ClearanceViolation[] {
     h: number;
   }
 
+  const pluginSolids = getPluginSolidsForLevel(level);
   const surfaces: WalkSurface[] = [];
   for (let i = 0; i < level.platforms.length; i += 1) {
     const p = level.platforms[i];
@@ -528,8 +978,19 @@ export function checkHeadroomClearance(level: LevelDef): ClearanceViolation[] {
   for (const b of level.gearBridges) {
     surfaces.push({ id: `bridge-${b.id}`, x: b.x, y: b.y, w: b.w, h: b.h });
   }
+  for (let i = 0; i < pluginSolids.length; i += 1) {
+    const ps = pluginSolids[i];
+    if (ps.w <= 22 && ps.h > 48) continue;
+    surfaces.push({
+      id: `plugin-${i}`,
+      x: ps.x,
+      y: ps.y,
+      w: ps.w,
+      h: ps.h,
+    });
+  }
 
-  // Overhead blockers: non-boundary platforms + default-extended bridges
+  // Overhead blockers: non-boundary platforms + default-extended bridges + active plugin solids
   interface Blocker {
     id: string;
     x: number;
@@ -549,6 +1010,16 @@ export function checkHeadroomClearance(level: LevelDef): ClearanceViolation[] {
     if (b.defaultExtended) {
       blockers.push({ id: `bridge-${b.id}`, x: b.x, y: b.y, w: b.w, h: b.h });
     }
+  }
+  for (let i = 0; i < pluginSolids.length; i += 1) {
+    const ps = pluginSolids[i];
+    blockers.push({
+      id: `plugin-${i}`,
+      x: ps.x,
+      y: ps.y,
+      w: ps.w,
+      h: ps.h,
+    });
   }
 
   for (const surf of surfaces) {
@@ -605,7 +1076,11 @@ export function checkHeadroomClearance(level: LevelDef): ClearanceViolation[] {
 
   // 3. Fuel Acorn Nut-Jetpack vertical launch window clearance check
   if (level.jetpackUnlocked && level.fuelNuts.length > 0) {
-    const staticOverhead = level.platforms.filter((p) => !isBoundaryPlatform(p, level));
+    const staticOverhead: Rect[] = [
+      ...level.platforms.filter((p) => !isBoundaryPlatform(p, level)),
+      ...level.gearBridges.filter((b) => b.defaultExtended),
+      ...pluginSolids,
+    ];
     for (const nut of level.fuelNuts) {
       const floor = level.platforms
         .filter(

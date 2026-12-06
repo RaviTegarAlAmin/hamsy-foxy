@@ -13,11 +13,16 @@ Use this runbook whenever a medium milestone finishes or conversation context gr
 
 ## Steps
 
-1. **Run Tier 0 Verification (if code changed)**:
+1. **Update Lossless 2-Tier Rolling Notes (`design/notes/*.md` + `MEMORY.md`)**:
+   - Ensure all technical decisions, physics invariants, boss rules, and multiplayer specs are fully captured in `design/notes/*.md` (`<= 350` lines each).
+   - Update `MEMORY.md` (`<= 85` lines) as the active compact index.
+   - Run `npm.cmd run handoff:check` and `npm.cmd run cost:trace` to verify 100% readiness and token health.
+
+2. **Run Tier 0 Verification (if code changed)**:
    - Run deterministic checks (`npm.cmd --prefix game run typecheck`, `npm.cmd --prefix game test`, `npm.cmd test` on Windows; `npm` on Linux/macOS).
    - Record exact pass/fail counts—never claim passing if any test is red.
 
-2. **Update `MEMORY.md` (Hard Cap: ~1,500 tokens)**:
+3. **Update `MEMORY.md` (Hard Cap: ~1,500 tokens)**:
    - Keep `MEMORY.md` concise and rolling (do NOT append raw logs or diffs).
    - Include ONLY:
      - **Architecture Decisions** (stable invariants)
@@ -25,10 +30,14 @@ Use this runbook whenever a medium milestone finishes or conversation context gr
      - **Open / Next Milestone** (the single crisp next goal + any 1–2 exact failing tests or file paths)
      - **Key Interfaces / File Map**
 
-3. **Spawn a Fresh Conversation via `ConversationService/CreateConversation`**:
-   - Default to `"model": "flash"` for implementation/testing milestones (use `"pro"` only when the user explicitly requests heavy architectural planning).
+4. **Spawn a Fresh Separate Orchestrator Conversation via `ConversationService/CreateConversation`**:
+   - **NEVER use Carbon as an Orchestrator** (Carbon is strictly Planner & Reviewer; see `.agents/skills/planner/SKILL.md`).
+   - Match the new session's `"model"` and prompt-stated effort level to task complexity:
+     - **Simple / Routine**: `"model": "flash"` (Low effort, direct execution + `npm.cmd run verify`).
+     - **Moderate**: `"model": "flash"` (Medium effort, delegates slices to fresh `"flash"` subagents).
+     - **Complex / Cross-Cutting**: `"model": "pro"` (Structured effort, thin orchestrator delegating coding slices to fresh `"flash"` subagents / `workflows/pev_milestone.py`).
    - Include `"projectId"` from `$env:ANTIGRAVITY_PROJECT_ID` (PowerShell) or `$ANTIGRAVITY_PROJECT_ID` (bash) when set.
-   - Pass a concise initial prompt instructing the new session to read `MEMORY.md` and execute ONLY the next milestone.
+   - Pass a concise initial prompt instructing the new session to read `MEMORY.md` + the `design/*.md` spec, follow its effort tier, and execute ONLY the target milestone.
 
 ### PowerShell Command (Windows)
 ```powershell

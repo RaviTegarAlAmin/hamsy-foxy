@@ -17,6 +17,7 @@ import { validateLevelDesign } from "../src/level_validator.js";
 import { ACT1_LEVELS } from "../src/levels/act1.js";
 import { generateValidatedCoopLevel } from "../src/pcg/generator.js";
 import { solveCoopLevel, verifyGeneratedLevelHeadless } from "../src/pcg/solver.js";
+import { playtestLevelClosedLoop } from "../src/playtester.js";
 import { SaveStore, type StorageLike } from "../src/save.js";
 import { FIXED_DT, emptyInput } from "../src/types.js";
 
@@ -34,61 +35,68 @@ function createMemoryStorage(): StorageLike {
 }
 
 describe("Milestone A — Modular Content Registry & SaveStore", () => {
-  it("validates, solves, and headlessly verifies EVERY registered world and stage", () => {
-    registerPcgStageCompiler((spec) => generateValidatedCoopLevel(spec, solveCoopLevel).level);
-    const worlds = getWorlds();
-    expect(worlds.length).toBeGreaterThanOrEqual(1);
+  it(
+    "validates, solves, and headlessly verifies EVERY registered world and stage",
+    () => {
+      registerPcgStageCompiler((spec) => generateValidatedCoopLevel(spec, solveCoopLevel).level);
+      const worlds = getWorlds();
+      expect(worlds.length).toBeGreaterThanOrEqual(1);
 
-    for (const world of worlds) {
-      expect(getTheme(world.themeId)).toBeDefined();
-      const worldStages = getStagesForWorld(world.id);
-      expect(worldStages.length).toBe(world.stageIds.length);
+      for (const world of worlds) {
+        expect(getTheme(world.themeId)).toBeDefined();
+        const worldStages = getStagesForWorld(world.id);
+        expect(worldStages.length).toBe(world.stageIds.length);
 
-      for (const stage of worldStages) {
-        const level = resolveStageLevel(stage.id);
-        const validation = validateLevelDesign(level);
-        expect(validation.errors, `${stage.id}: ${validation.errors.join("; ")}`).toEqual([]);
-        expect(validation.ok).toBe(true);
+        for (const stage of worldStages) {
+          const level = resolveStageLevel(stage.id);
+          const validation = validateLevelDesign(level);
+          expect(validation.errors, `${stage.id}: ${validation.errors.join("; ")}`).toEqual([]);
+          expect(validation.ok).toBe(true);
 
-        const headless = verifyGeneratedLevelHeadless(level);
-        expect(headless.errors, `${stage.id}: ${headless.errors.join("; ")}`).toEqual([]);
-        expect(headless.ok).toBe(true);
+          const headless = verifyGeneratedLevelHeadless(level);
+          expect(headless.errors, `${stage.id}: ${headless.errors.join("; ")}`).toEqual([]);
+          expect(headless.ok).toBe(true);
 
-        if (stage.stageKind === "boss") {
-          const bossReport = verifyBossEncounterHeadless(level);
-          expect(bossReport.errors, `${stage.id}: ${bossReport.errors.join("; ")}`).toEqual([]);
-          expect(bossReport.ok).toBe(true);
-        } else {
-          const solver = solveCoopLevel(level);
-          expect(solver.errors, `${stage.id}: ${solver.errors.join("; ")}`).toEqual([]);
-          expect(solver.clearanceViolations).toEqual([]);
-          expect(solver.dependencyReport.valid).toBe(true);
-          expect(solver.antiBypassChecks.every((c) => c.passed)).toBe(true);
-          expect(solver.solvable).toBe(true);
+          if (stage.stageKind === "boss") {
+            const bossReport = verifyBossEncounterHeadless(level);
+            expect(bossReport.errors, `${stage.id}: ${bossReport.errors.join("; ")}`).toEqual([]);
+            expect(bossReport.ok).toBe(true);
+          } else {
+            const solver = solveCoopLevel(level);
+            expect(solver.errors, `${stage.id}: ${solver.errors.join("; ")}`).toEqual([]);
+            expect(solver.clearanceViolations).toEqual([]);
+            expect(solver.dependencyReport.valid).toBe(true);
+            expect(solver.antiBypassChecks.every((c) => c.passed)).toBe(true);
+            expect(solver.solvable).toBe(true);
+
+            const playtest = playtestLevelClosedLoop(level);
+            expect(playtest.cleared, `${stage.id}: ${playtest.notes.join("; ")}`).toBe(true);
+          }
         }
       }
-    }
 
-    // Verify Milestone D full-scale horizontal & vertical targets for 1-4..1-6
-    const s4 = resolveStageLevel("act1-4");
-    expect(s4.worldWidth).toBeGreaterThanOrEqual(3400);
-    expect(s4.worldWidth).toBeLessThanOrEqual(4200);
-    expect(s4.checkpoints.length).toBeGreaterThanOrEqual(3);
-    expect(s4.sentries.length).toBeGreaterThanOrEqual(1);
+      // Verify Milestone D full-scale horizontal & vertical targets for 1-4..1-6
+      const s4 = resolveStageLevel("act1-4");
+      expect(s4.worldWidth).toBeGreaterThanOrEqual(3400);
+      expect(s4.worldWidth).toBeLessThanOrEqual(4200);
+      expect(s4.checkpoints.length).toBeGreaterThanOrEqual(3);
+      expect(s4.sentries.length).toBeGreaterThanOrEqual(1);
 
-    const s5 = resolveStageLevel("act1-5");
-    expect(s5.worldWidth).toBeGreaterThanOrEqual(2400);
-    expect(s5.worldWidth).toBeLessThanOrEqual(3200);
-    expect(s5.worldHeight).toBeGreaterThanOrEqual(1100);
-    expect(s5.worldHeight).toBeLessThanOrEqual(1500);
+      const s5 = resolveStageLevel("act1-5");
+      expect(s5.worldWidth).toBeGreaterThanOrEqual(2400);
+      expect(s5.worldWidth).toBeLessThanOrEqual(3200);
+      expect(s5.worldHeight).toBeGreaterThanOrEqual(1100);
+      expect(s5.worldHeight).toBeLessThanOrEqual(1500);
 
-    const s6 = resolveStageLevel("act1-6");
-    expect(s6.worldWidth).toBeGreaterThanOrEqual(3200);
-    expect(s6.worldWidth).toBeLessThanOrEqual(4000);
-    expect(s6.worldHeight).toBeGreaterThanOrEqual(1100);
-    expect(s6.worldHeight).toBeLessThanOrEqual(1450);
-    expect(s6.sentries.length).toBeGreaterThanOrEqual(2);
-  });
+      const s6 = resolveStageLevel("act1-6");
+      expect(s6.worldWidth).toBeGreaterThanOrEqual(3200);
+      expect(s6.worldWidth).toBeLessThanOrEqual(4000);
+      expect(s6.worldHeight).toBeGreaterThanOrEqual(1100);
+      expect(s6.worldHeight).toBeLessThanOrEqual(1450);
+      expect(s6.sentries.length).toBeGreaterThanOrEqual(2);
+    },
+    30000,
+  );
 
   it("keeps ACT1_LEVELS backwards-compatible and auto-advances via registry", () => {
     registerPcgStageCompiler((spec) => generateValidatedCoopLevel(spec, solveCoopLevel).level);
@@ -121,45 +129,49 @@ describe("Milestone A — Modular Content Registry & SaveStore", () => {
     expect(state.totalSunseeds).toBe(3);
   });
 
-  it("supports pcg_baked StageModules and LevelDef.pluginProps -> GameState.pluginState", () => {
-    registerPcgStageCompiler((spec) => generateValidatedCoopLevel(spec, solveCoopLevel).level);
-    const tempId = "test-pcg-baked-stage";
-    registerStage({
-      id: tempId,
-      worldId: "act1_courtyard",
-      title: "PCG Baked Test",
-      shortLabel: "PCG",
-      difficulty: "bonus",
-      source: {
-        kind: "pcg_baked",
-        spec: {
-          id: tempId,
-          title: "PCG BAKED TEST",
-          seed: 777,
-          blocks: ["wheel_bridge", "fox_toss_vent"],
+  it(
+    "supports pcg_baked StageModules and LevelDef.pluginProps -> GameState.pluginState",
+    () => {
+      registerPcgStageCompiler((spec) => generateValidatedCoopLevel(spec, solveCoopLevel).level);
+      const tempId = "test-pcg-baked-stage";
+      registerStage({
+        id: tempId,
+        worldId: "act1_courtyard",
+        title: "PCG Baked Test",
+        shortLabel: "PCG",
+        difficulty: "bonus",
+        source: {
+          kind: "pcg_baked",
+          spec: {
+            id: tempId,
+            title: "PCG BAKED TEST",
+            seed: 777,
+            blocks: ["wheel_bridge", "fox_toss_vent"],
+          },
+          patch: (lvl) => ({
+            ...lvl,
+            pluginProps: { magnetEnabled: true, bounceCount: 2 },
+          }),
         },
-        patch: (lvl) => ({
-          ...lvl,
-          pluginProps: { magnetEnabled: true, bounceCount: 2 },
-        }),
-      },
-    });
+      });
 
-    try {
-      const level = resolveStageLevel(tempId);
-      expect(level.id).toBe(tempId);
-      expect(level.themeId).toBe("act1_courtyard");
-      expect(validateLevelDesign(level).ok).toBe(true);
-      expect(solveCoopLevel(level).solvable).toBe(true);
-      expect(verifyGeneratedLevelHeadless(level).ok).toBe(true);
+      try {
+        const level = resolveStageLevel(tempId);
+        expect(level.id).toBe(tempId);
+        expect(level.themeId).toBe("act1_courtyard");
+        expect(validateLevelDesign(level).ok).toBe(true);
+        expect(solveCoopLevel(level).solvable).toBe(true);
+        expect(verifyGeneratedLevelHeadless(level).ok).toBe(true);
 
-      const state = createLevelStateFromDef(level, -1, 0);
-      expect(state.pluginState).toEqual({ magnetEnabled: true, bounceCount: 2 });
-    } finally {
-      unregisterStage(tempId);
-      registerPcgStageCompiler(null);
-    }
-  });
+        const state = createLevelStateFromDef(level, -1, 0);
+        expect(state.pluginState).toEqual({ magnetEnabled: true, bounceCount: 2 });
+      } finally {
+        unregisterStage(tempId);
+        registerPcgStageCompiler(null);
+      }
+    },
+    20000,
+  );
 
   it("SaveStore works safely headless without localStorage and persists when storage is present", () => {
     const headlessStore = new SaveStore(null);

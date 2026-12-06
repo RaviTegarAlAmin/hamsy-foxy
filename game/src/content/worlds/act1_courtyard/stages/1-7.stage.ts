@@ -60,7 +60,7 @@ const ACT1_STAGE_7_BOSS_CONFIG: BossStagePropConfig = {
     {
       id: "strike-p2",
       kind: "strike_trigger",
-      x: 636,
+      x: 596,
       y: 454,
       w: 48,
       h: 36,
@@ -70,7 +70,7 @@ const ACT1_STAGE_7_BOSS_CONFIG: BossStagePropConfig = {
     {
       id: "strike-p3",
       kind: "strike_trigger",
-      x: 756,
+      x: 796,
       y: 454,
       w: 48,
       h: 36,
@@ -81,7 +81,7 @@ const ACT1_STAGE_7_BOSS_CONFIG: BossStagePropConfig = {
       id: "gramophone-corvus",
       kind: "gramophone",
       x: 720,
-      y: 490,
+      y: 660,
     },
   ],
 };
@@ -170,8 +170,9 @@ export const ACT1_STAGE_7_LEVEL: LevelDef = {
     { x: 1116, y: 572, w: 44, h: 14, kind: "timber" },
     { x: 1072, y: 528, w: 44, h: 14, kind: "timber" },
 
-    // Central Belfry Resonance Bell & Condenser Catwalk (170px above Main Floor)
-    { x: 610, y: 490, w: 220, h: 18, kind: "stone" },
+    // Split Phase 2 & 3 Belfry Balconies (open central bell-shaft x=680..760, 170px above Main Floor)
+    { x: 560, y: 490, w: 120, h: 18, kind: "stone" },
+    { x: 760, y: 490, w: 120, h: 18, kind: "stone" },
 
     // Portcullis stone lintel
     { x: 1320, y: 20, w: 18, h: 520, kind: "stone" },
@@ -197,14 +198,14 @@ export const ACT1_STAGE_7_LEVEL: LevelDef = {
     },
     {
       id: "lever-belfry-clapper",
-      x: 660,
+      x: 620,
       y: 490,
       kind: "lever",
       label: "BELFRY CLAPPER",
     },
     {
       id: "valve-condenser-clamp",
-      x: 780,
+      x: 820,
       y: 490,
       kind: "valve",
       label: "CONDENSER CLAMP",
@@ -253,8 +254,8 @@ export const ACT1_STAGE_7_LEVEL: LevelDef = {
     },
     {
       x: 720,
-      y: 470,
-      text: "Belfry Catwalk: Fuel Nut-Jetpack up to strike the Clapper Lever (Phase 2) & Condenser Clamp (Phase 3)!",
+      y: 458,
+      text: "Belfry Balconies: Fuel Nut-Jetpack up the bell shaft to hit Clapper Lever (P2) & Condenser Clamp (P3)!",
     },
     {
       x: 566,

@@ -14,9 +14,8 @@ import {
   HAMSY_H,
   HAMSY_ROLL_H,
   HAMSY_W,
-  VIEW_H,
-  VIEW_W,
   emptyInput,
+  type CharacterId,
   type GameState,
   type LevelDef,
   type Platform,
@@ -27,8 +26,15 @@ import {
   checkHeadroomClearance,
   computeFoxyEnvelope,
   computeHamsyEnvelope,
+  computeMaxTakeoffVx,
+  computeSurfaceRunwayBounds,
+  getLevelStaticSolids,
+  getPluginSolidsForLevel,
+  simulateBodyTrajectory,
   simulateParabolicArc,
   validateLockAndKeyGraph,
+  type BodyTrajectoryOutcome,
+  type RunwaySurfaceCandidate,
 } from "./kinematics.js";
 import type {
   CoopRole,
@@ -77,7 +83,7 @@ interface Interval {
 
 /**
  * Computes minimum vertical headroom (px) directly above horizontal span `[x0, x1]` at `topY`
- * against all solid platforms in `level.platforms`.
+ * against all solid platforms, `defaultExtended` `gearBridges`, and active plugin solids.
  */
 function computeSpanHeadroom(
   level: LevelDef,
@@ -94,23 +100,31 @@ function computeSpanHeadroom(
     return { headroom: topY, hasTunnelRoofOverhead: false };
   }
 
-  for (const p of level.platforms) {
-    if (p === ignorePlatform) continue;
-    const pBottom = p.y + p.h;
-    if (pBottom > topY - 1) continue;
-    if (p.x < insetRight && p.x + p.w > insetLeft) {
-      const gap = topY - pBottom;
+  const checkOverheadRect = (r: Rect, isTunnelRoof = false): void => {
+    const rBottom = r.y + r.h;
+    if (rBottom > topY - 1) return;
+    if (r.x < insetRight && r.x + r.w > insetLeft) {
+      const gap = topY - rBottom;
       if (gap < minGap) {
         minGap = gap;
       }
-      if (
-        p.kind === "tunnel_roof" &&
-        gap >= HAMSY_ROLL_H &&
-        gap <= 38
-      ) {
+      if (isTunnelRoof && gap >= HAMSY_ROLL_H && gap <= 38) {
         hasTunnelRoofOverhead = true;
       }
     }
+  };
+
+  for (const p of level.platforms) {
+    if (p === ignorePlatform) continue;
+    checkOverheadRect(p, p.kind === "tunnel_roof");
+  }
+  for (const b of level.gearBridges) {
+    if (b.defaultExtended) {
+      checkOverheadRect(b);
+    }
+  }
+  for (const ps of getPluginSolidsForLevel(level)) {
+    checkOverheadRect(ps);
   }
 
   return { headroom: minGap, hasTunnelRoofOverhead };
@@ -132,9 +146,8 @@ function splitSurfaceSegments(
   const carved: Interval[] = [];
   const splits = new Set<number>([x0, x1]);
 
-  for (const other of level.platforms) {
-    if (other === sourcePlatform) continue;
-    if (other.x >= x1 || other.x + other.w <= x0) continue;
+  const processBlocker = (other: Rect): void => {
+    if (other.x >= x1 || other.x + other.w <= x0) return;
 
     const otherBottom = other.y + other.h;
     // Solid block physically sitting on or intersecting the walkable plane (clearance < HAMSY_ROLL_H)
@@ -144,7 +157,7 @@ function splitSurfaceSegments(
       if (cx1 > cx0) {
         carved.push({ x0: cx0, x1: cx1 });
       }
-      continue;
+      return;
     }
 
     // Overhead clearance transition (< FOXY_H): tunnel_roof (22..34px), low stone ceilings, low steps
@@ -152,6 +165,17 @@ function splitSurfaceSegments(
       splits.add(clamp(other.x, x0, x1));
       splits.add(clamp(other.x + other.w, x0, x1));
     }
+  };
+
+  for (const other of level.platforms) {
+    if (other === sourcePlatform) continue;
+    processBlocker(other);
+  }
+  for (const b of level.gearBridges) {
+    if (b.defaultExtended) processBlocker(b);
+  }
+  for (const ps of getPluginSolidsForLevel(level)) {
+    processBlocker(ps);
   }
 
   // Carve out BrassGate footprints standing directly on this surface
@@ -386,9 +410,9 @@ function analyzeSurfaceMeta(
       surface: s,
       headroom,
       isTunnel,
-      foxyStandable: headroom >= FOXY_H && s.w >= 16,
-      hamsyStandable: headroom >= HAMSY_H && s.w >= MIN_SURFACE_SEGMENT_W,
-      hamsyRollable: headroom >= HAMSY_ROLL_H && s.w >= MIN_SURFACE_SEGMENT_W,
+      foxyStandable: headroom >= FOXY_H && s.w >= FOXY_W,
+      hamsyStandable: headroom >= HAMSY_H && s.w >= HAMSY_W,
+      hamsyRollable: headroom >= HAMSY_ROLL_H && s.w >= HAMSY_W,
     });
   }
   return metaMap;
@@ -404,9 +428,13 @@ function getBlockingGates(level: LevelDef, rect: Rect): string[] {
   return ids;
 }
 
-function hitsStaticPlatform(level: LevelDef, rect: Rect): boolean {
-  for (const p of level.platforms) {
-    if (rectsOverlap(rect, p)) return true;
+function hitsStaticPlatform(
+  level: LevelDef,
+  rect: Rect,
+  who?: CharacterId,
+): boolean {
+  for (const s of getLevelStaticSolids(level, who)) {
+    if (rectsOverlap(rect, s)) return true;
   }
   return false;
 }
@@ -416,210 +444,6 @@ function hitsHazard(level: LevelDef, rect: Rect): boolean {
     if (rectsOverlap(rect, h)) return true;
   }
   return false;
-}
-
-interface SimOutcome {
-  reached: boolean;
-  gateId?: string;
-}
-
-/**
- * Simulates a discrete 60Hz Euler trajectory matching `engine.ts` `moveAndCollide`
- * (X-then-Y axis resolution) against static platforms, hazards, and brass gates,
- * supporting regular jumps, delayed-steer vertical step climbs, falls, air-dashes,
- * Fox Toss arcs, Bird-Rope pendulum releases, and Acorn Nut-Jetpack climbs.
- */
-function simulateBodyTrajectory(
-  level: LevelDef,
-  opts: {
-    startX: number;
-    startY: number;
-    w: number;
-    h: number;
-    vx: number;
-    vy: number;
-    target: NavSurface;
-    maxFrames?: number;
-    /** Optional horizontal steering profile once airborne */
-    steerVx?: number;
-    airControl?: number;
-    /** If set, hold vx=0 until feet rise above target.topY - 2, then steer toward steerVx */
-    delayedSteer?: boolean;
-    /** Optional Foxy single air-dash at jump apex */
-    airDashDir?: 1 | -1;
-    /** Optional Hamsy Acorn Nut-Jetpack burn */
-    jetpackSteerDir?: 1 | -1;
-    /** Minimum horizontal overlap required on landing surface */
-    minLandingOverlap?: number;
-  },
-): SimOutcome {
-  const {
-    w,
-    h,
-    target,
-    maxFrames = 170,
-    steerVx,
-    airControl = 12,
-    delayedSteer = false,
-    airDashDir,
-    jetpackSteerDir,
-    minLandingOverlap = 6,
-  } = opts;
-
-  let x = opts.startX;
-  let y = opts.startY;
-  let vx = opts.vx;
-  let vy = opts.vy;
-
-  // Reject starting inside solid geometry or hazards
-  const startRect: Rect = { x, y, w, h };
-  if (hitsStaticPlatform(level, startRect) || hitsHazard(level, startRect)) {
-    return { reached: false };
-  }
-
-  let dashUsed = false;
-  let dashTimer = 0;
-  let jetpackFuel = jetpackSteerDir !== undefined ? 1 : 0;
-  const crossedGates = new Set<string>();
-  const targetMinX = target.x;
-  const targetMaxX = target.x + target.w;
-
-  for (let frame = 0; frame < maxFrames; frame += 1) {
-    // Update velocity
-    if (jetpackSteerDir !== undefined) {
-      const feetAboveTarget = y + h <= target.topY - 4;
-      if (jetpackFuel > 0.01 && !feetAboveTarget) {
-        vy = Math.max(
-          FUEL_NUT_CONFIG.jetpackMaxRiseSpeed,
-          vy - FUEL_NUT_CONFIG.jetpackThrust * FIXED_DT,
-        );
-        jetpackFuel = Math.max(
-          0,
-          jetpackFuel - FIXED_DT * FUEL_NUT_CONFIG.jetpackBurnRate,
-        );
-        if (jetpackFuel <= 0.01) jetpackFuel = 0;
-        // Gently hold X clear of overhang while ascending, steer once close to height
-        const targetVx =
-          y + h <= target.topY + 26
-            ? jetpackSteerDir * ENGINE_PHYSICS.hamsyRunSpeed
-            : 0;
-        vx += (targetVx - vx) * Math.min(1, FIXED_DT * 14);
-      } else {
-        const targetVx = jetpackSteerDir * ENGINE_PHYSICS.hamsyRunSpeed;
-        vx += (targetVx - vx) * Math.min(1, FIXED_DT * 14);
-        vy = Math.min(
-          ENGINE_PHYSICS.maxFall,
-          vy + ENGINE_PHYSICS.gravity * FIXED_DT,
-        );
-      }
-    } else if (airDashDir !== undefined) {
-      // Trigger Foxy's single mid-air Shadow Dash right at jump apex
-      if (!dashUsed && vy + ENGINE_PHYSICS.gravity * FIXED_DT >= 0) {
-        dashUsed = true;
-        dashTimer = ENGINE_PHYSICS.shadowDashDurationSec;
-        vx = airDashDir * ENGINE_PHYSICS.shadowDashSpeed;
-        vy = 0;
-      }
-      if (dashTimer > 0) {
-        dashTimer = Math.max(0, dashTimer - FIXED_DT);
-        vx = airDashDir * ENGINE_PHYSICS.shadowDashSpeed;
-        vy = 0;
-      } else {
-        const desiredVx = airDashDir * ENGINE_PHYSICS.foxyRunSpeed;
-        vx +=
-          (desiredVx - vx) *
-          Math.min(1, FIXED_DT * ENGINE_PHYSICS.foxyAirControl);
-        vy = Math.min(
-          ENGINE_PHYSICS.maxFall,
-          vy + ENGINE_PHYSICS.gravity * FIXED_DT,
-        );
-      }
-    } else {
-      if (delayedSteer && steerVx !== undefined) {
-        const desiredVx = y + h <= target.topY - 2 ? steerVx : 0;
-        vx += (desiredVx - vx) * Math.min(1, FIXED_DT * airControl);
-      } else if (steerVx !== undefined) {
-        vx += (steerVx - vx) * Math.min(1, FIXED_DT * airControl);
-      }
-      vy = Math.min(
-        ENGINE_PHYSICS.maxFall,
-        vy + ENGINE_PHYSICS.gravity * FIXED_DT,
-      );
-    }
-
-    // Move X + resolve solid platform walls
-    x += vx * FIXED_DT;
-    const bodyX: Rect = { x, y, w, h };
-    if (hitsHazard(level, bodyX)) return { reached: false };
-    for (const gId of getBlockingGates(level, bodyX)) {
-      crossedGates.add(gId);
-      if (crossedGates.size > 1) return { reached: false };
-    }
-    for (const p of level.platforms) {
-      if (rectsOverlap(bodyX, p)) {
-        if (vx > 0) x = p.x - w;
-        else if (vx < 0) x = p.x + p.w;
-        vx = 0;
-        bodyX.x = x;
-      }
-    }
-
-    // Move Y + check target landing + resolve solid ceilings/floors
-    const prevBottom = y + h;
-    y += vy * FIXED_DT;
-    const bodyY: Rect = { x, y, w, h };
-
-    if (hitsHazard(level, bodyY)) return { reached: false };
-    for (const gId of getBlockingGates(level, bodyY)) {
-      crossedGates.add(gId);
-      if (crossedGates.size > 1) return { reached: false };
-    }
-
-    // Check clean landing on target surface (handles both platforms and retractable bridges!)
-    const overlapW = Math.min(x + w, targetMaxX) - Math.max(x, targetMinX);
-    if (
-      vy >= 0 &&
-      overlapW >= Math.min(minLandingOverlap, target.w * 0.5) &&
-      prevBottom <= target.topY + 6 &&
-      y + h >= target.topY
-    ) {
-      const landedRect: Rect = { x, y: target.topY - h, w, h };
-      if (
-        !hitsStaticPlatform(level, landedRect) &&
-        !hitsHazard(level, landedRect)
-      ) {
-        const gateId =
-          crossedGates.size === 1 ? [...crossedGates][0] : undefined;
-        return { reached: true, gateId };
-      }
-    }
-
-    let hitFloor = false;
-    for (const p of level.platforms) {
-      if (rectsOverlap(bodyY, p)) {
-        if (vy > 0) {
-          y = p.y - h;
-          vy = 0;
-          hitFloor = true;
-        } else if (vy < 0) {
-          y = p.y + p.h;
-          vy = 0;
-        }
-        bodyY.y = y;
-      }
-    }
-
-    if (hitFloor) {
-      // Landed on some other floor without reaching target
-      return { reached: false };
-    }
-
-    if (y > level.worldHeight + 40 || x < -50 || x > level.worldWidth + 50) {
-      return { reached: false };
-    }
-  }
-
-  return { reached: false };
 }
 
 function horizontalGap(a: NavSurface, b: NavSurface): number {
@@ -680,7 +504,7 @@ function checkWalkOrRollEdge(
     h: Math.max(4, bodyH - 4),
   };
 
-  if (hitsStaticPlatform(level, corridorRect) || hitsHazard(level, corridorRect)) {
+  if (hitsStaticPlatform(level, corridorRect, role) || hitsHazard(level, corridorRect)) {
     return null;
   }
 
@@ -702,6 +526,29 @@ function checkWalkOrRollEdge(
   };
 }
 
+type RunwayMap = Map<string, { minX: number; maxX: number }>;
+
+function getRunwayMaxTakeoffVx(
+  sa: NavSurface,
+  startX: number,
+  bodyW: number,
+  dir: 1 | -1,
+  role: CoopRole,
+  env: KinematicEnvelope,
+  runwayMap: RunwayMap,
+): number {
+  const bounds = runwayMap.get(sa.id) ?? { minX: sa.x, maxX: sa.x + sa.w };
+  const runwayPx =
+    dir === 1
+      ? Math.max(0, startX - bounds.minX)
+      : Math.max(0, bounds.maxX - (startX + bodyW));
+  const groundAccel =
+    role === "foxy"
+      ? ENGINE_PHYSICS.foxyGroundAccel
+      : ENGINE_PHYSICS.hamsyGroundAccel;
+  return computeMaxTakeoffVx(env.runSpeed, groundAccel, runwayPx);
+}
+
 /**
  * Evaluates clean edge drops (`fall`) from higher surface `a` onto lower surface `b`.
  */
@@ -711,6 +558,7 @@ function checkFallEdge(
   b: SurfaceMeta,
   role: CoopRole,
   env: KinematicEnvelope,
+  runwayMap: RunwayMap,
 ): NavEdge | null {
   const sa = a.surface;
   const sb = b.surface;
@@ -729,20 +577,42 @@ function checkFallEdge(
 
   const w = role === "foxy" ? FOXY_W : HAMSY_W;
   const h = role === "foxy" ? FOXY_H : HAMSY_H;
+  const airControl =
+    role === "foxy"
+      ? ENGINE_PHYSICS.foxyAirControl
+      : ENGINE_PHYSICS.hamsyAirControl;
 
   // Candidate edge drops: off right edge (moving right) and off left edge (moving left)
-  const candidates: Array<{ startX: number; dir: 1 | -1 }> = [];
+  const candidates: Array<{ startX: number; edgeTakeoffX: number; dir: 1 | -1 }> = [];
   if (sb.x + sb.w > sa.x + sa.w - w) {
-    candidates.push({ startX: sa.x + sa.w - w * 0.45, dir: 1 });
+    candidates.push({
+      startX: sa.x + sa.w,
+      edgeTakeoffX: Math.max(sa.x, sa.x + sa.w - w),
+      dir: 1,
+    });
   }
   if (sb.x < sa.x + w) {
-    candidates.push({ startX: sa.x - w * 0.55, dir: -1 });
+    candidates.push({
+      startX: sa.x - w,
+      edgeTakeoffX: sa.x,
+      dir: -1,
+    });
   }
 
   const speedScales = [0.15, 0.45, 0.8, 1.0];
   for (const cand of candidates) {
+    const maxTakeoffVx = getRunwayMaxTakeoffVx(
+      sa,
+      cand.edgeTakeoffX,
+      w,
+      cand.dir,
+      role,
+      env,
+      runwayMap,
+    );
     for (const scale of speedScales) {
-      const vx = cand.dir * env.runSpeed * scale;
+      const targetVx = cand.dir * env.runSpeed * scale;
+      const vx = cand.dir * Math.min(env.runSpeed * scale, maxTakeoffVx);
       const res = simulateBodyTrajectory(level, {
         startX: cand.startX,
         startY: sa.topY - h,
@@ -751,8 +621,9 @@ function checkFallEdge(
         vx,
         vy: 0,
         target: sb,
-        steerVx: vx,
-        airControl: 8,
+        who: role,
+        steerVx: targetVx,
+        airControl,
         maxFrames: 160,
         minLandingOverlap: 6,
       });
@@ -782,6 +653,7 @@ function checkJumpEdge(
   b: SurfaceMeta,
   role: CoopRole,
   env: KinematicEnvelope,
+  runwayMap: RunwayMap,
 ): NavEdge | null {
   const sa = a.surface;
   const sb = b.surface;
@@ -801,9 +673,13 @@ function checkJumpEdge(
 
   const w = role === "foxy" ? FOXY_W : HAMSY_W;
   const h = role === "foxy" ? FOXY_H : HAMSY_H;
+  const airControl =
+    role === "foxy"
+      ? ENGINE_PHYSICS.foxyAirControl
+      : ENGINE_PHYSICS.hamsyAirControl;
 
   // Quick unobstructed parabolic check via `simulateParabolicArc` for direct flat/rising jumps
-  const solidsNoGates: Rect[] = level.platforms;
+  const staticSolids = getLevelStaticSolids(level, role);
   const targetRect: Rect = { x: sb.x, y: sb.topY, w: sb.w, h: 16 };
 
   // Build candidate takeoff X positions on `sa`
@@ -842,8 +718,18 @@ function checkJumpEdge(
   // First try direct `simulateParabolicArc` (from kinematics.ts) when no gates are nearby
   const speedFractions = [1.0, 0.72, 0.45];
   for (const { startX, dir } of takeoffPairs) {
+    const maxTakeoffVx = getRunwayMaxTakeoffVx(
+      sa,
+      startX,
+      w,
+      dir,
+      role,
+      env,
+      runwayMap,
+    );
     for (const frac of speedFractions) {
-      const vx = dir * env.runSpeed * frac;
+      const targetVx = dir * env.runSpeed * frac;
+      const vx = dir * Math.min(env.runSpeed * frac, maxTakeoffVx);
       const quick = simulateParabolicArc({
         startX,
         startY: sa.topY - h,
@@ -852,10 +738,12 @@ function checkJumpEdge(
         vx,
         vy: env.jumpVy,
         targetRect,
-        solids: [...solidsNoGates, ...level.brassGates],
+        solids: [...staticSolids, ...level.brassGates],
         hazards: level.hazards,
         gravity: env.gravity,
         maxFrames: 140,
+        airAccelX: airControl,
+        targetVx,
       });
       if (quick.reached) {
         const lastPt = quick.points[quick.points.length - 1];
@@ -875,10 +763,66 @@ function checkJumpEdge(
   }
 
   // Fallback to full 60Hz `moveAndCollide` simulation (handles delayed-steer vertical step climbs & gated jumps)
-  for (const { startX, dir } of takeoffPairs) {
+  const takeoffRunways = takeoffPairs.map(({ startX, dir }) => ({
+    startX,
+    dir,
+    maxTakeoffVx: getRunwayMaxTakeoffVx(
+      sa,
+      startX,
+      w,
+      dir,
+      role,
+      env,
+      runwayMap,
+    ),
+  }));
+
+  const runJumpSim = (
+    startX: number,
+    vx: number,
+    steerVx: number,
+    delayedSteer: boolean,
+    releaseJumpFrame?: number,
+  ): NavEdge | null => {
+    const res = simulateBodyTrajectory(level, {
+      startX,
+      startY: sa.topY - h,
+      w,
+      h,
+      vx,
+      vy: env.jumpVy,
+      target: sb,
+      who: role,
+      steerVx,
+      airControl,
+      delayedSteer,
+      releaseJumpFrame,
+      maxFrames: 140,
+      minLandingOverlap: 8,
+    });
+    if (!res.reached) return null;
+    return {
+      fromId: sa.id,
+      toId: sb.id,
+      role,
+      kind: "jump",
+      requiresMechanismId: res.gateId,
+      cost: 2 + Math.max(0, rise) * 0.015 + gap * 0.01,
+    };
+  };
+
+  for (const { startX, dir, maxTakeoffVx } of takeoffRunways) {
     const configs: Array<{ vx: number; steerVx: number; delayed: boolean }> = [
-      { vx: dir * env.runSpeed, steerVx: dir * env.runSpeed, delayed: false },
-      { vx: dir * env.runSpeed * 0.6, steerVx: dir * env.runSpeed * 0.6, delayed: false },
+      {
+        vx: dir * Math.min(env.runSpeed, maxTakeoffVx),
+        steerVx: dir * env.runSpeed,
+        delayed: false,
+      },
+      {
+        vx: dir * Math.min(env.runSpeed * 0.6, maxTakeoffVx),
+        steerVx: dir * env.runSpeed * 0.6,
+        delayed: false,
+      },
     ];
     if (rise > 14) {
       configs.push({
@@ -889,29 +833,25 @@ function checkJumpEdge(
     }
 
     for (const cfg of configs) {
-      const res = simulateBodyTrajectory(level, {
-        startX,
-        startY: sa.topY - h,
-        w,
-        h,
-        vx: cfg.vx,
-        vy: env.jumpVy,
-        target: sb,
-        steerVx: cfg.steerVx,
-        airControl: role === "foxy" ? 9 : 14,
-        delayedSteer: cfg.delayed,
-        maxFrames: 140,
-        minLandingOverlap: 8,
-      });
-      if (res.reached) {
-        return {
-          fromId: sa.id,
-          toId: sb.id,
-          role,
-          kind: "jump",
-          requiresMechanismId: res.gateId,
-          cost: 2 + Math.max(0, rise) * 0.015 + gap * 0.01,
-        };
+      const edge = runJumpSim(startX, cfg.vx, cfg.steerVx, cfg.delayed);
+      if (edge) return edge;
+    }
+  }
+
+  // Short-hop (`releaseJumpFrame`) fallback matching `engine.ts` jump-release cut under low ceilings
+  if (rise >= -10 && rise <= 52) {
+    for (const { startX, dir, maxTakeoffVx } of takeoffRunways) {
+      for (const releaseJumpFrame of [7, 8, 10, 14]) {
+        for (const frac of [1.0, 0.72]) {
+          const edge = runJumpSim(
+            startX,
+            dir * Math.min(env.runSpeed * frac, maxTakeoffVx),
+            dir * env.runSpeed * frac,
+            false,
+            releaseJumpFrame,
+          );
+          if (edge) return edge;
+        }
       }
     }
   }
@@ -928,6 +868,7 @@ function checkShadowDashEdge(
   a: SurfaceMeta,
   b: SurfaceMeta,
   foxyEnv: KinematicEnvelope,
+  runwayMap: RunwayMap,
 ): NavEdge | null {
   if (!a.foxyStandable || !b.foxyStandable) return null;
 
@@ -955,14 +896,25 @@ function checkShadowDashEdge(
   const startX = dir === 1 ? sa.x + sa.w - FOXY_W : sa.x;
   if (startX < sa.x || startX + FOXY_W > sa.x + sa.w) return null;
 
+  const maxTakeoffVx = getRunwayMaxTakeoffVx(
+    sa,
+    startX,
+    FOXY_W,
+    dir,
+    "foxy",
+    foxyEnv,
+    runwayMap,
+  );
+
   const res = simulateBodyTrajectory(level, {
     startX,
     startY: sa.topY - FOXY_H,
     w: FOXY_W,
     h: FOXY_H,
-    vx: dir * foxyEnv.runSpeed,
+    vx: dir * Math.min(foxyEnv.runSpeed, maxTakeoffVx),
     vy: foxyEnv.jumpVy,
     target: sb,
+    who: "foxy",
     airDashDir: dir,
     maxFrames: 160,
     minLandingOverlap: 10,
@@ -1027,7 +979,7 @@ function checkFoxTossEdge(
       w: FOXY_W,
       h: FOXY_H,
     };
-    if (hitsStaticPlatform(level, foxyRect)) continue;
+    if (hitsStaticPlatform(level, foxyRect, "foxy")) continue;
 
     const startX = cand.foxyX + (FOXY_W - HAMSY_W) / 2;
     for (const scale of steerScales) {
@@ -1039,8 +991,9 @@ function checkFoxTossEdge(
         vx: cand.dir * ENGINE_PHYSICS.foxTossVx,
         vy: ENGINE_PHYSICS.foxTossVy,
         target: sb,
+        who: "hamsy",
         steerVx: cand.dir * ENGINE_PHYSICS.hamsyRunSpeed * scale,
-        airControl: 10,
+        airControl: ENGINE_PHYSICS.hamsyAirControl,
         maxFrames: 150,
         minLandingOverlap: 8,
       });
@@ -1144,6 +1097,7 @@ function buildBirdRopeEdges(
   surfaces: NavSurface[],
   metaMap: Map<string, SurfaceMeta>,
   foxyEnv: KinematicEnvelope,
+  foxyRunwayMap: RunwayMap,
 ): NavEdge[] {
   const edges: NavEdge[] = [];
 
@@ -1175,7 +1129,7 @@ function buildBirdRopeEdges(
           w: FOXY_W,
           h: FOXY_H,
         };
-        if (!hitsStaticPlatform(level, grabBody)) {
+        if (!hitsStaticPlatform(level, grabBody, "foxy")) {
           canGrab = true;
         }
       }
@@ -1186,16 +1140,30 @@ function buildBirdRopeEdges(
         const edgeDist =
           dir === 1 ? rope.x - (sa.x + sa.w) : sa.x - rope.x;
         if (edgeDist >= -24 && edgeDist <= rope.ropeLength + foxyEnv.maxJumpDistance) {
-          let fx = dir === 1 ? sa.x + sa.w - FOXY_W * 0.6 : sa.x - FOXY_W * 0.4;
+          let fx = dir === 1 ? sa.x + sa.w - FOXY_W : sa.x;
           let fy = sa.topY - FOXY_H;
-          let vx = dir * foxyEnv.runSpeed;
+          let vx =
+            dir *
+            getRunwayMaxTakeoffVx(
+              sa,
+              fx,
+              FOXY_W,
+              dir,
+              "foxy",
+              foxyEnv,
+              foxyRunwayMap,
+            );
           let vy = foxyEnv.jumpVy;
+          const desiredVx = dir * foxyEnv.runSpeed;
           for (let frame = 0; frame < 34; frame += 1) {
+            vx +=
+              (desiredVx - vx) *
+              Math.min(1, FIXED_DT * ENGINE_PHYSICS.foxyAirControl);
             vy = Math.min(ENGINE_PHYSICS.maxFall, vy + ENGINE_PHYSICS.gravity * FIXED_DT);
             fx += vx * FIXED_DT;
             fy += vy * FIXED_DT;
             const body: Rect = { x: fx, y: fy, w: FOXY_W, h: FOXY_H };
-            if (hitsStaticPlatform(level, body) || hitsHazard(level, body)) {
+            if (hitsStaticPlatform(level, body, "foxy") || hitsHazard(level, body)) {
               break;
             }
             const handX = fx + FOXY_W / 2;
@@ -1238,7 +1206,7 @@ function buildBirdRopeEdges(
         continue;
       }
 
-      let found: SimOutcome | null = null;
+      let found: BodyTrajectoryOutcome | null = null;
       const dirs: Array<1 | -1> = [1, -1];
       for (const dir of dirs) {
         if (found) break;
@@ -1322,6 +1290,32 @@ export function buildTraversalGraph(
   const foxyEnv = computeFoxyEnvelope();
   const hamsyEnv = computeHamsyEnvelope();
   const metaMap = analyzeSurfaceMeta(level, surfaces);
+
+  const runwayCandidates: Array<RunwaySurfaceCandidate & { id: string }> =
+    surfaces.map((s) => {
+      const m = metaMap.get(s.id)!;
+      return {
+        id: s.id,
+        x: s.x,
+        w: s.w,
+        topY: s.topY,
+        isTunnel: m.isTunnel,
+        headroom: m.headroom,
+      };
+    });
+  const foxyRunwayMap: RunwayMap = new Map();
+  const hamsyRunwayMap: RunwayMap = new Map();
+  for (const cand of runwayCandidates) {
+    foxyRunwayMap.set(
+      cand.id,
+      computeSurfaceRunwayBounds(cand, runwayCandidates, level, "foxy"),
+    );
+    hamsyRunwayMap.set(
+      cand.id,
+      computeSurfaceRunwayBounds(cand, runwayCandidates, level, "hamsy"),
+    );
+  }
+
   const edges: NavEdge[] = [];
 
   for (let i = 0; i < surfaces.length; i += 1) {
@@ -1338,16 +1332,16 @@ export function buildTraversalGraph(
       if (hamsyWalkOrRoll) edges.push(hamsyWalkOrRoll);
 
       // 2. Fall edges
-      const foxyFall = checkFallEdge(level, a, b, "foxy", foxyEnv);
+      const foxyFall = checkFallEdge(level, a, b, "foxy", foxyEnv, foxyRunwayMap);
       if (foxyFall) edges.push(foxyFall);
 
-      const hamsyFall = checkFallEdge(level, a, b, "hamsy", hamsyEnv);
+      const hamsyFall = checkFallEdge(level, a, b, "hamsy", hamsyEnv, hamsyRunwayMap);
       if (hamsyFall) edges.push(hamsyFall);
 
       // 3. Jump edges (skip redundant jump if already flush-walkable without a gate)
       let foxyJumped = false;
       if (!foxyWalk || foxyWalk.requiresMechanismId) {
-        const foxyJump = checkJumpEdge(level, a, b, "foxy", foxyEnv);
+        const foxyJump = checkJumpEdge(level, a, b, "foxy", foxyEnv, foxyRunwayMap);
         if (foxyJump) {
           edges.push(foxyJump);
           foxyJumped = true;
@@ -1355,7 +1349,7 @@ export function buildTraversalGraph(
       }
 
       if (!hamsyWalkOrRoll || hamsyWalkOrRoll.requiresMechanismId) {
-        const hamsyJump = checkJumpEdge(level, a, b, "hamsy", hamsyEnv);
+        const hamsyJump = checkJumpEdge(level, a, b, "hamsy", hamsyEnv, hamsyRunwayMap);
         if (hamsyJump) {
           edges.push(hamsyJump);
         }
@@ -1363,7 +1357,7 @@ export function buildTraversalGraph(
 
       // 4. Foxy Shadow Dash (only for horizontal chasms not already crossed by walk/jump)
       if (!foxyWalk && !foxyJumped) {
-        const dashEdge = checkShadowDashEdge(level, a, b, foxyEnv);
+        const dashEdge = checkShadowDashEdge(level, a, b, foxyEnv, foxyRunwayMap);
         if (dashEdge) edges.push(dashEdge);
       }
 
@@ -1378,7 +1372,13 @@ export function buildTraversalGraph(
   }
 
   // 7. Foxy Bird-Rope pendulum swings
-  const birdEdges = buildBirdRopeEdges(level, surfaces, metaMap, foxyEnv);
+  const birdEdges = buildBirdRopeEdges(
+    level,
+    surfaces,
+    metaMap,
+    foxyEnv,
+    foxyRunwayMap,
+  );
   edges.push(...birdEdges);
 
   // 8. Registered Act 2+ MechanicPlugin traversal edges

@@ -34,9 +34,9 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     {
       id: "vb-tower-1",
       kind: "hazard",
-      x: 1220,
-      baseY: 915,
-      amp: 36,
+      x: 1216,
+      baseY: 896,
+      amp: 20,
       freq: 1.9,
       phase: 0,
     },
@@ -72,7 +72,7 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     {
       id: "vb-descent-1",
       kind: "hazard",
-      x: 3350,
+      x: 3372,
       baseY: 850,
       amp: 45,
       freq: 1.9,
@@ -91,7 +91,7 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
   fallingBlocks: [
     {
       id: "fb-tower-1",
-      x: 1190,
+      x: 1182,
       y: 1116,
       w: 68,
       h: 18,
@@ -101,7 +101,7 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     },
     {
       id: "fb-tower-2",
-      x: 1285,
+      x: 1256,
       y: 984,
       w: 68,
       h: 18,
@@ -111,8 +111,8 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     },
     {
       id: "fb-tower-3",
-      x: 1185,
-      y: 852,
+      x: 1182,
+      y: 844,
       w: 68,
       h: 18,
       shakeSec: 0.5,
@@ -144,7 +144,7 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     {
       id: "tf-tower-1",
       kind: "timed_flip",
-      x: 1290,
+      x: 1286,
       y: 1072,
       w: 68,
       h: 16,
@@ -155,7 +155,7 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     {
       id: "tf-tower-2",
       kind: "timed_flip",
-      x: 1185,
+      x: 1168,
       y: 940,
       w: 68,
       h: 16,
@@ -166,8 +166,8 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     {
       id: "tf-tower-3",
       kind: "timed_flip",
-      x: 1285,
-      y: 808,
+      x: 1276,
+      y: 796,
       w: 68,
       h: 16,
       solidSec: 2.8,
@@ -187,9 +187,9 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     {
       id: "tf-descent-1",
       kind: "timed_flip",
-      x: 3185,
-      y: 810,
-      w: 72,
+      x: 3170,
+      y: 868,
+      w: 68,
       h: 16,
       solidSec: 2.6,
       openSec: 1.1,
@@ -312,13 +312,13 @@ export const ACT1_STAGE_6_LEVEL: LevelDef = {
     { x: 720, y: 1296, w: 260, h: 24, kind: "stone" },
 
     // Section 2: Living Ascent Tower (x = 980..1480)
-    { x: 980, y: 1160, w: 180, h: 160, kind: "mossy" },
-    { x: 1385, y: 1028, w: 95, h: 20, kind: "stone" },
-    { x: 1000, y: 896, w: 155, h: 18, kind: "timber" },
-    { x: 1385, y: 764, w: 95, h: 22, kind: "stone" },
-    { x: 1120, y: 620, w: 190, h: 20, kind: "stone" },
-    { x: 1320, y: 570, w: 45, h: 16, kind: "timber" },
-    { x: 1385, y: 520, w: 115, h: 22, kind: "stone" },
+    { x: 980, y: 1160, w: 170, h: 22, kind: "stone" },
+    { x: 1396, y: 1028, w: 84, h: 20, kind: "stone" },
+    { x: 1000, y: 896, w: 140, h: 18, kind: "stone" },
+    { x: 1384, y: 748, w: 96, h: 22, kind: "stone" },
+    { x: 1060, y: 604, w: 235, h: 20, kind: "stone" },
+    { x: 1315, y: 562, w: 68, h: 16, kind: "timber" },
+    { x: 1405, y: 520, w: 95, h: 22, kind: "stone" },
     { x: 1480, y: 542, w: 20, h: 778, kind: "stone" },
 
     // Section 3A: Hamsy Upper Rigging Catwalk (x = 1600..2860, y = 520 / 390)
@@ -336,7 +336,7 @@ export const ACT1_STAGE_6_LEVEL: LevelDef = {
     { x: 2600, y: 460, w: 72, h: 34, kind: "tunnel_roof" },
     { x: 2600, y: 20, w: 72, h: 440, kind: "stone" },
     { x: 2718, y: 20, w: 20, h: 420, kind: "stone" },
-    { x: 2875, y: 605, w: 50, h: 16, kind: "timber" },
+    { x: 2868, y: 580, w: 54, h: 16, kind: "timber" },
 
     // Section 3B: Foxy Lower Hull Gantry (x = 1500..2900, y = 1040 -> 690)
     { x: 1500, y: 1040, w: 700, h: 280, kind: "mossy" },
@@ -348,22 +348,24 @@ export const ACT1_STAGE_6_LEVEL: LevelDef = {
     { x: 2718, y: 542, w: 20, h: 418, kind: "stone" },
 
     // Foxy Lower Gantry climb back to Checkpoint 3
-    { x: 2820, y: 982, w: 52, h: 16, kind: "timber" },
-    { x: 2892, y: 924, w: 52, h: 16, kind: "timber" },
-    { x: 2964, y: 866, w: 52, h: 16, kind: "timber" },
-    { x: 3036, y: 808, w: 52, h: 16, kind: "timber" },
-    { x: 3095, y: 750, w: 60, h: 16, kind: "timber" },
+    { x: 2806, y: 996, w: 60, h: 16, kind: "timber" },
+    { x: 2872, y: 952, w: 60, h: 16, kind: "timber" },
+    { x: 2938, y: 908, w: 60, h: 16, kind: "timber" },
+    { x: 3004, y: 864, w: 60, h: 16, kind: "timber" },
+    { x: 3080, y: 820, w: 60, h: 16, kind: "timber" },
+    { x: 3146, y: 776, w: 60, h: 16, kind: "timber" },
+    { x: 3014, y: 732, w: 60, h: 16, kind: "timber" },
 
-    // Section 4: Belfry Gatehouse Convergence & Descent (x = 2925..3900)
-    { x: 2925, y: 690, w: 140, h: 24, kind: "stone" },
+    // Section 4: Belfry Gatehouse Convergence & Descent (x = 2900..3900)
+    { x: 2900, y: 690, w: 108, h: 20, kind: "stone" },
     { x: 3260, y: 850, w: 96, h: 18, kind: "timber" },
     { x: 3485, y: 1020, w: 215, h: 22, kind: "stone" },
 
     // Belfry Gatehouse Archway Floor + 26px Hamsy Latch Alcove
     { x: 3460, y: 1200, w: 440, h: 120, kind: "mossy" },
-    { x: 3550, y: 1140, w: 60, h: 34, kind: "tunnel_roof" },
-    { x: 3610, y: 1140, w: 50, h: 34, kind: "stone" },
-    { x: 3660, y: 1140, w: 20, h: 60, kind: "stone" },
+    { x: 3550, y: 1158, w: 60, h: 16, kind: "tunnel_roof" },
+    { x: 3610, y: 1158, w: 50, h: 16, kind: "stone" },
+    { x: 3660, y: 1158, w: 20, h: 42, kind: "stone" },
     { x: 3728, y: 20, w: 20, h: 1100, kind: "stone" },
   ],
   gearBridges: [
@@ -429,8 +431,8 @@ export const ACT1_STAGE_6_LEVEL: LevelDef = {
     },
     {
       id: "v-tower-bird",
-      x: 1170,
-      y: 620,
+      x: 1120,
+      y: 604,
       kind: "valve",
       label: "Wake Bird",
     },
@@ -539,18 +541,18 @@ export const ACT1_STAGE_6_LEVEL: LevelDef = {
   ],
   sunseeds: [
     { id: "act1-6-s1", x: 665, y: 1004 },
-    { id: "act1-6-s2", x: 1195, y: 594 },
+    { id: "act1-6-s2", x: 1170, y: 578 },
     { id: "act1-6-s3", x: 2455, y: 364 },
     { id: "act1-6-s4", x: 2340, y: 970 },
     { id: "act1-6-s5", x: 3590, y: 990 },
   ],
   fuelNuts: [
-    { id: "fn-tower-1", x: 1425, y: 746 },
+    { id: "fn-tower-1", x: 1425, y: 730 },
     { id: "fn-rigging-1", x: 2245, y: 502 },
   ],
   checkpoints: [
     { id: "act1-6-cp1", x: 1005, y: 1160 },
-    { id: "act1-6-cp2", x: 1415, y: 520 },
+    { id: "act1-6-cp2", x: 1435, y: 520 },
     { id: "act1-6-cp3", x: 2960, y: 690 },
   ],
   exitGate: { x: 3785, y: 1120, w: 52, h: 80 },

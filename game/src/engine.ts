@@ -1,3 +1,4 @@
+import { getBossBlueprint } from "./boss/registry.js";
 import {
   getAllStageModules,
   getNextStageModule,
@@ -75,16 +76,82 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-function computeCameraTarget(
+function getBossCameraRect(
+  stageKind: GameState["stageKind"],
+  pluginState: GameState["pluginState"],
+): Rect | null {
+  if (stageKind !== "boss") return null;
+  const raw = pluginState?.boss;
+  if (!raw || typeof raw !== "object") return null;
+  const b = raw as {
+    bossId?: string;
+    x?: number;
+    y?: number;
+    spawnPos?: { x: number; y: number };
+    behavior?: string;
+  };
+  if (b.behavior === "defeated") return null;
+  const x = typeof b.x === "number" ? b.x : b.spawnPos?.x;
+  const y = typeof b.y === "number" ? b.y : b.spawnPos?.y;
+  if (typeof x !== "number" || typeof y !== "number") return null;
+  const bp = typeof b.bossId === "string" ? getBossBlueprint(b.bossId) : undefined;
+  return {
+    x,
+    y,
+    w: bp?.hitboxSize.w ?? 68,
+    h: bp?.hitboxSize.h ?? 74,
+  };
+}
+
+export function computeCameraTarget(
   foxy: Rect,
   hamsy: Rect,
   worldW: number,
   worldH: number,
+  bossRect?: Rect | null,
 ): { x: number; y: number; zoom: number } {
   const fx = foxy.x + foxy.w / 2;
   const fy = foxy.y + foxy.h / 2;
   const hx = hamsy.x + hamsy.w / 2;
   const hy = hamsy.y + hamsy.h / 2;
+
+  if (bossRect) {
+    const playersMidX = (fx + hx) / 2;
+    const playersMidY = (fy + hy) / 2;
+    const bx = bossRect.x + bossRect.w / 2;
+    const by = bossRect.y + bossRect.h / 2;
+    const midX = 0.65 * playersMidX + 0.35 * bx;
+    const midY = 0.65 * playersMidY + 0.35 * by;
+
+    const minX = Math.min(fx, hx, bx);
+    const maxX = Math.max(fx, hx, bx);
+    const minY = Math.min(fy, hy, bossRect.y - 72);
+    const maxY = Math.max(fy, hy, bossRect.y + bossRect.h);
+
+    const spanX = Math.max(
+      maxX - minX + 280,
+      Math.abs(midX - minX) * 2 + 160,
+      Math.abs(maxX - midX) * 2 + 160,
+    );
+    const spanY = Math.max(
+      maxY - minY + 180,
+      Math.abs(midY - minY) * 2 + 110,
+      Math.abs(maxY - midY) * 2 + 110,
+    );
+    const zoom = clamp(
+      Math.min(VIEW_W / spanX, VIEW_H / spanY, 1.0),
+      0.66,
+      1.0,
+    );
+
+    const visibleW = VIEW_W / zoom;
+    const visibleH = VIEW_H / zoom;
+    return {
+      x: clamp(midX - visibleW / 2, 0, Math.max(0, worldW - visibleW)),
+      y: clamp(midY - visibleH / 2, 0, Math.max(0, worldH - visibleH)),
+      zoom,
+    };
+  }
 
   const spanX = Math.abs(fx - hx) + 280;
   const spanY = Math.abs(fy - hy) + 210;
@@ -123,6 +190,9 @@ export function createLevelStateFromDef(
     w: HAMSY_W,
     h: HAMSY_H,
   };
+  const initialPluginState = def.pluginProps
+    ? structuredClone(def.pluginProps)
+    : undefined;
 
   return {
     levelIndex,
@@ -137,6 +207,7 @@ export function createLevelStateFromDef(
       hamsyRect,
       def.worldWidth,
       def.worldHeight,
+      getBossCameraRect(def.stageKind, initialPluginState),
     ),
     elapsedSec: 0,
     totalSunseeds: carrySunseeds,
@@ -237,10 +308,11 @@ export function createLevelStateFromDef(
     triggeredBanter: {},
     activeBanter: null,
     banterQueue: [],
+    hitstopTimer: 0,
     roomCompleteTimer: 0,
     actComplete: false,
     isCustomLevel: levelIndex < 0,
-    pluginState: def.pluginProps ? structuredClone(def.pluginProps) : undefined,
+    pluginState: initialPluginState,
   };
 }
 
@@ -292,11 +364,13 @@ export function enqueueBanter(
   item: BanterQueueItem,
   interrupt = false,
 ): void {
+  const priority = item.priority ?? "normal";
   if (interrupt || !state.activeBanter) {
     state.activeBanter = {
       speaker: item.speaker,
       text: item.text,
       timer: item.duration ?? 3.6,
+      priority,
     };
     return;
   }
@@ -311,7 +385,33 @@ export function enqueueBanter(
   ) {
     return;
   }
-  state.banterQueue.push({ ...item });
+  state.banterQueue.push({ ...item, priority });
+}
+
+function setPropBanter(
+  state: GameState,
+  speaker: "foxy" | "hamsy",
+  text: string,
+  duration = 2.0,
+): void {
+  if (state.stageKind === "boss") {
+    const activeIsBoss =
+      state.activeBanter !== null &&
+      (state.activeBanter.priority === "boss" ||
+        state.activeBanter.speaker === "corvus");
+    const queueHasBoss = state.banterQueue.some(
+      (b) => b.priority === "boss" || b.speaker === "corvus",
+    );
+    if (activeIsBoss || queueHasBoss) {
+      return;
+    }
+  }
+  state.activeBanter = {
+    speaker,
+    text,
+    timer: duration,
+    priority: "normal",
+  };
 }
 
 function emitParticles(
@@ -395,7 +495,7 @@ function respawnPlayer(
     state.foxy.swingRopeId = null;
     state.foxy.swingRadius = 0;
   }
-  state.activeBanter = { speaker: who, text: message, timer: 2.2 };
+  setPropBanter(state, who, message, 2.2);
   emitParticles(state, p.x + p.w / 2, p.y + p.h / 2, 10, "#ff6624");
 }
 
@@ -419,6 +519,11 @@ export function stepGame(
   hamsyIn: PlayerInput,
   dt = FIXED_DT,
 ): GameState {
+  if ((state.hitstopTimer ?? 0) > 0) {
+    state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
+    return state;
+  }
+
   state.elapsedSec += dt;
 
   if (state.roomCompleteTimer > 0) {
@@ -461,6 +566,7 @@ export function stepGame(
       speaker: nextBanter.speaker,
       text: nextBanter.text,
       timer: nextBanter.duration ?? 3.6,
+      priority: nextBanter.priority ?? "normal",
     };
   }
 
@@ -477,11 +583,12 @@ export function stepGame(
     };
     f.decoyCooldown = 1.2;
     emitParticles(state, f.x + f.w / 2, f.y + f.h - 10, 8, "#ffd452");
-    state.activeBanter = {
-      speaker: "foxy",
-      text: "Tick-tock! Hey birdbrain—look over here!",
-      timer: 2.0,
-    };
+    setPropBanter(
+      state,
+      "foxy",
+      "Tick-tock! Hey birdbrain—look over here!",
+      2.0,
+    );
   }
 
   // Action [E]: 1) Fox Toss Hamsy if close/on head, OR 2) Grab Dangling Bird-Rope
@@ -499,11 +606,7 @@ export function stepGame(
       h.y = Math.min(h.y, f.y - h.h - 2);
       f.tossCooldown = 0.5;
       emitParticles(state, h.x + h.w / 2, h.y + h.h, 10, "#3cc7b2", 80, -80);
-      state.activeBanter = {
-        speaker: "hamsy",
-        text: "WOOAAH—watch the goggles!",
-        timer: 1.8,
-      };
+      setPropBanter(state, "hamsy", "WOOAAH—watch the goggles!", 1.8);
     } else {
       const grabbed = tryGrabBirdRope(f, state.birdRopes);
       if (grabbed) {
@@ -649,14 +752,14 @@ export function stepGame(
     {
       onSpark: (x, y, count, color) => emitParticles(state, x, y, count, color, 80, -60),
       onActivated: (v) => {
-        state.activeBanter = {
-          speaker: "hamsy",
-          text:
-            v.kind === "valve"
-              ? "Wheel's up to speed! Bridge locked & powered!"
-              : "Tightened & powered up! All yours, fox!",
-          timer: 2.0,
-        };
+        setPropBanter(
+          state,
+          "hamsy",
+          v.kind === "valve"
+            ? "Wheel's up to speed! Bridge locked & powered!"
+            : "Tightened & powered up! All yours, fox!",
+          2.0,
+        );
       },
     },
   );
@@ -704,11 +807,12 @@ export function stepGame(
     dt,
     (nut) => {
       emitParticles(state, nut.x, nut.y, 12, "#ff9933", 90, -60);
-      state.activeBanter = {
-        speaker: "hamsy",
-        text: "Fuel Acorn loaded! 1 Nut-Jetpack burst ready!",
-        timer: 2.0,
-      };
+      setPropBanter(
+        state,
+        "hamsy",
+        "Fuel Acorn loaded! 1 Nut-Jetpack burst ready!",
+        2.0,
+      );
     },
     (nut) => emitParticles(state, nut.x, nut.y, 6, "#ffe45c", 50, -30),
   );
@@ -888,6 +992,7 @@ export function stepGame(
     h,
     state.worldWidth,
     state.worldHeight,
+    getBossCameraRect(state.stageKind, state.pluginState),
   );
   const lerp = Math.min(1, dt * 6.5);
   state.camera.x += (camTarget.x - state.camera.x) * lerp;

@@ -29,22 +29,18 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
   );
 }
 
-function distToRect(px: number, py: number, r: Rect): number {
-  const dx = Math.max(r.x - px, 0, px - (r.x + r.w));
-  const dy = Math.max(r.y - py, 0, py - (r.y + r.h));
-  return Math.hypot(dx, dy);
-}
-
-function getArenaFloorY(
+export function getArenaFloorY(
   state: GameState,
   config: BossStagePropConfig,
   cx: number,
   minTopY: number,
+  bossW = 56,
 ): number {
   let bestY = config.arenaBounds.y + config.arenaBounds.h;
+  const left = cx - bossW / 2;
+  const right = cx + bossW / 2;
   for (const p of state.platforms) {
-    if (p.kind === "tunnel_roof") continue;
-    if (p.y >= minTopY && cx >= p.x && cx <= p.x + p.w) {
+    if (p.y >= minTopY && p.x + p.w > left && p.x < right) {
       if (p.y < bestY) bestY = p.y;
     }
   }
@@ -58,6 +54,7 @@ export function evaluateBossExpose(
   phaseSpec: BossPhaseBlueprint,
 ): BossExposeResult {
   if (
+    runtime.behavior === "stagger_fall" ||
     runtime.behavior === "vulnerable" ||
     runtime.behavior === "defeated" ||
     runtime.behavior === "phase_transition" ||
@@ -69,7 +66,12 @@ export function evaluateBossExpose(
   const bp = getBossBlueprint(runtime.bossId);
   const hitbox = bp?.hitboxSize ?? { w: 68, h: 74 };
   const bossCx = runtime.x + hitbox.w / 2;
-  const bossBottom = runtime.y + hitbox.h;
+  const bossBox: Rect = {
+    x: runtime.x,
+    y: runtime.y,
+    w: hitbox.w,
+    h: hitbox.h,
+  };
 
   if (phaseSpec.exposeMode === "decoy_anvil") {
     if (!state.decoy) return { exposed: false };
@@ -78,14 +80,22 @@ export function evaluateBossExpose(
 
     for (const c of config.contraptions) {
       if (c.kind !== "anvil_pad") continue;
-      if (distToRect(decoyCx, decoyCy, c) > 56) continue;
-
       const padCx = c.x + c.w / 2;
+      if (
+        Math.abs(decoyCx - padCx) > c.w / 2 + 28 ||
+        Math.abs(decoyCy - c.y) > 44
+      ) {
+        continue;
+      }
+
+      const anvilZone: Rect = {
+        x: c.x - 8,
+        y: c.y - 16,
+        w: c.w + 16,
+        h: c.h + 24,
+      };
       const divingIntoPad =
-        runtime.behavior === "attack" &&
-        ((runtime.activeAttackKind === "searchlight_dive" &&
-          runtime.behaviorTimer <= 0.4) ||
-          (Math.abs(bossCx - padCx) <= 72 && bossBottom >= c.y - 44));
+        runtime.behavior === "attack" && rectsOverlap(bossBox, anvilZone);
 
       if (divingIntoPad) {
         return {
@@ -148,6 +158,7 @@ export function evaluateBossExpose(
           config,
           lockX + hitbox.w / 2,
           c.y + c.h,
+          hitbox.w,
         );
         return {
           exposed: true,

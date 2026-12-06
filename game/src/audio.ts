@@ -145,4 +145,64 @@ export class ProceduralAudio {
     this.tone("triangle", 196, 294, 0.14, 0.09);
     this.tone("triangle", 294, 392, 0.18, 0.09, 0.07);
   }
+
+  playBossTelegraph(kind: string): void {
+    if (kind === "searchlight_dive") {
+      this.tone("sine", 380, 880, 0.22, 0.08);
+      this.tone("square", 880, 960, 0.06, 0.05, 0.18);
+    } else if (kind === "saw_gear_wave") {
+      this.tone("sawtooth", 120, 320, 0.2, 0.07);
+      this.noise(0.12, 1600, 0.05);
+    } else if (kind === "dual_shockwave") {
+      this.tone("triangle", 180, 85, 0.2, 0.09);
+    } else if (kind === "drone_summon") {
+      this.tone("square", 440, 660, 0.08, 0.06);
+      this.tone("square", 660, 880, 0.09, 0.06, 0.07);
+    } else {
+      this.tone("triangle", 520, 740, 0.16, 0.07);
+    }
+  }
+
+  playBossAttack(kind: string): void {
+    if (kind === "searchlight_dive") {
+      this.noise(0.18, 900, 0.09);
+      this.tone("sawtooth", 540, 180, 0.22, 0.09);
+    } else if (kind === "saw_gear_wave") {
+      this.tone("sawtooth", 240, 190, 0.18, 0.08);
+      this.noise(0.15, 1800, 0.07);
+    } else if (kind === "dual_shockwave") {
+      this.tone("triangle", 140, 45, 0.24, 0.12);
+      this.noise(0.16, 280, 0.1);
+    } else if (kind === "drone_summon") {
+      this.tone("square", 580, 320, 0.14, 0.08);
+    } else {
+      this.noise(0.11, 2200, 0.07);
+      this.tone("triangle", 680, 320, 0.14, 0.08);
+    }
+  }
+
+  playBossStagger(): void {
+    this.noise(0.18, 600, 0.1);
+    this.tone("square", 320, 95, 0.24, 0.1);
+    this.tone("triangle", 240, 75, 0.28, 0.1, 0.06);
+  }
+
+  playBossHit(): void {
+    this.noise(0.2, 1500, 0.12);
+    this.tone("square", 260, 80, 0.18, 0.11);
+    this.tone("triangle", 520, 220, 0.22, 0.1, 0.05);
+  }
+
+  playBossDefeat(): void {
+    this.tone("sawtooth", 220, 65, 0.35, 0.11);
+    this.tone("triangle", 392, 392, 0.12, 0.1, 0.1);
+    this.tone("triangle", 523, 523, 0.12, 0.1, 0.22);
+    this.tone("triangle", 659, 659, 0.14, 0.1, 0.34);
+    this.tone("triangle", 784, 784, 0.28, 0.11, 0.46);
+  }
+
+  playPlayerHurt(): void {
+    this.tone("sawtooth", 280, 110, 0.15, 0.11);
+    this.noise(0.1, 900, 0.09);
+  }
 }

@@ -7,6 +7,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "cost:trace": "node scripts/cost-trace.mjs",
+    "handoff:check": "node scripts/handoff-check.mjs",
     "verify": "npm run typecheck && npm --prefix game run typecheck && npx --prefix game tsc -p game/tsconfig.worker.json --noEmit && npm test && npm --prefix game run build",
     "agent": "tsx agent/run.ts",
     "agent:status": "tsx agent/run.ts status",

@@ -93,6 +93,8 @@ export interface MechanicPlugin {
   step?: (ctx: MechanicPluginStepContext) => void;
   /** Optional dynamic solid colliders contributed by this plugin (optionally filtered by character) */
   getSolids?: (state: GameState, who?: CharacterId) => Rect[];
+  /** Optional initial/static solid colliders contributed by this plugin from a LevelDef */
+  getStaticSolids?: (level: LevelDef, who?: CharacterId) => Rect[];
   /** Optional hazard-hit hook; returning true consumes damage and suppresses default checkpoint respawn */
   onPlayerHazardHit?: (state: GameState, who: CharacterId, reason: string) => boolean;
   /** Optional world-space render pass inside renderer.ts */

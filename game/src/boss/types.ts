@@ -6,6 +6,7 @@ export type BossBehaviorState =
   | "intro"
   | "telegraph"
   | "attack"
+  | "stagger_fall"
   | "vulnerable"
   | "recovering"
   | "phase_transition"
@@ -65,6 +66,13 @@ export interface BossBlueprint {
   maxHp: number;
   hitboxSize: { w: number; h: number };
   hoverY: number;
+  hoverBobAmp?: number;
+  hoverBobFreq?: number;
+  springStiffness?: number;
+  springDamping?: number;
+  diveLockSec?: number;
+  diveSpeed?: number;
+  maxTiltRad?: number;
   introBanter: BanterQueueItem[];
   defeatBanter: BanterQueueItem[];
   phases: BossPhaseBlueprint[];
@@ -183,9 +191,21 @@ export interface BossRuntimeState extends BossStagePropConfig {
   heartAcorns: BossHeartAcorn[];
   winded: { foxy: number; hamsy: number };
   windedAnchors?: {
-    foxy?: { x: number; y: number };
-    hamsy?: { x: number; y: number };
+    foxy?: { x: number; y: number; vy?: number; grounded?: boolean };
+    hamsy?: { x: number; y: number; vy?: number; grounded?: boolean };
   };
+  tiltRad: number;
+  hoverPhase: number;
+  staggerStartX: number;
+  staggerStartY: number;
+  staggerTargetX: number;
+  staggerTargetY: number;
+  staggerFallTimer: number;
+  staggerFallDuration: number;
+  diveLocked: boolean;
+  hitFlashTimer: number;
+  armorBurstTimer: number;
+  hitCount: number;
   gramophoneActive: boolean;
   gramophoneTimer: number;
   sealOpenProgress: number;
@@ -199,6 +219,11 @@ export interface BossVerifierReport {
   bossId: string;
   ok: boolean;
   errors: string[];
+  maxBossFrameDelta?: number;
+  maxPlayerFrameDelta?: number;
+  solidOverlapCount?: number;
+  offscreenFrames?: number;
+  minPlayerHearts?: number;
   phaseReports: Array<{
     phase: number;
     foxySoloDamage: number;

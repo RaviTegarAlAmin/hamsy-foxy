@@ -1,6 +1,10 @@
 import type { MechanicPluginStepContext } from "../props/plugin.js";
 import type { CharacterId, GameState, Rect } from "../types.js";
-import { evaluateBossExpose, evaluateBossStrike } from "./contraptions.js";
+import {
+  evaluateBossExpose,
+  evaluateBossStrike,
+  getArenaFloorY,
+} from "./contraptions.js";
 import { getBossBlueprint } from "./registry.js";
 import type {
   BossAttackSpec,
@@ -34,12 +38,6 @@ function circleOverlapsRect(
   const dx = cx - closestX;
   const dy = cy - closestY;
   return dx * dx + dy * dy < r * r;
-}
-
-function distToRect(px: number, py: number, r: Rect): number {
-  const dx = Math.max(r.x - px, 0, px - (r.x + r.w));
-  const dy = Math.max(r.y - py, 0, py - (r.y + r.h));
-  return Math.hypot(dx, dy);
 }
 
 function getPhaseBlueprint(
@@ -148,6 +146,18 @@ export function ensureBossRuntime(state: GameState): BossRuntimeState | null {
     drones: [],
     heartAcorns: [],
     winded: { foxy: 0, hamsy: 0 },
+    tiltRad: 0,
+    hoverPhase: 0,
+    staggerStartX: cfg.spawnPos.x,
+    staggerStartY: cfg.spawnPos.y,
+    staggerTargetX: cfg.spawnPos.x,
+    staggerTargetY: cfg.spawnPos.y,
+    staggerFallTimer: 0,
+    staggerFallDuration: 0.3,
+    diveLocked: false,
+    hitFlashTimer: 0,
+    armorBurstTimer: 0,
+    hitCount: 0,
     gramophoneActive: false,
     gramophoneTimer: 0,
     sealOpenProgress: 0,
@@ -221,6 +231,20 @@ function resetBossPhaseOrFight(
   runtime.drones = [];
   runtime.winded = { foxy: 0, hamsy: 0 };
   runtime.windedAnchors = undefined;
+  runtime.tiltRad = 0;
+  runtime.hoverPhase = 0;
+  runtime.staggerStartX = runtime.spawnPos.x;
+  runtime.staggerStartY = runtime.spawnPos.y;
+  runtime.staggerTargetX = runtime.spawnPos.x;
+  runtime.staggerTargetY = runtime.spawnPos.y;
+  runtime.staggerFallTimer = 0;
+  runtime.staggerFallDuration = 0.3;
+  runtime.diveLocked = false;
+  runtime.hitFlashTimer = 0;
+  runtime.armorBurstTimer = 0;
+  if (hardMode) {
+    runtime.hitCount = 0;
+  }
   runtime.triggeredFlags = {
     ...runtime.triggeredFlags,
     attackFired: false,
@@ -325,7 +349,7 @@ export function handleBossArenaHazardHit(
       p.vy = 0;
       runtime.windedAnchors = {
         ...(runtime.windedAnchors ?? {}),
-        [who]: { x: p.x, y: p.y },
+        [who]: { x: p.x, y: p.y, vy: 0, grounded: false },
       };
       for (let i = 0; i < 8; i += 1) {
         const a = (i * Math.PI) / 4;
@@ -348,31 +372,188 @@ export function handleBossArenaHazardHit(
   return true;
 }
 
-function moveBossToward(
+function clampBossToArenaAndFloor(
+  state: GameState,
   runtime: BossRuntimeState,
+  bp: BossBlueprint,
+): void {
+  const minX = runtime.arenaBounds.x;
+  const maxX = Math.max(
+    minX,
+    runtime.arenaBounds.x + runtime.arenaBounds.w - bp.hitboxSize.w,
+  );
+  if (runtime.x < minX) {
+    runtime.x = minX;
+    if (runtime.vx < 0) runtime.vx = 0;
+  } else if (runtime.x > maxX) {
+    runtime.x = maxX;
+    if (runtime.vx > 0) runtime.vx = 0;
+  }
+
+  const minY = runtime.arenaBounds.y;
+  const floorY = getArenaFloorY(
+    state,
+    runtime,
+    runtime.x + bp.hitboxSize.w / 2,
+    runtime.y + bp.hitboxSize.h - 10,
+    bp.hitboxSize.w,
+  );
+  const maxY = Math.max(minY, floorY - bp.hitboxSize.h);
+  if (runtime.y > maxY) {
+    runtime.y = maxY;
+    if (runtime.vy > 0) runtime.vy = 0;
+  } else if (runtime.y < minY) {
+    runtime.y = minY;
+    if (runtime.vy < 0) runtime.vy = 0;
+  }
+}
+
+function updateBossTilt(
+  runtime: BossRuntimeState,
+  bp: BossBlueprint,
+  dt: number,
+): void {
+  const maxTilt = bp.maxTiltRad ?? 0.22;
+  const targetTilt = clamp((runtime.vx / 320) * maxTilt, -maxTilt, maxTilt);
+  runtime.tiltRad = clamp(
+    (runtime.tiltRad ?? 0) +
+      (targetTilt - (runtime.tiltRad ?? 0)) * Math.min(1, dt * 10),
+    -maxTilt,
+    maxTilt,
+  );
+}
+
+function updateBossFacingTowardPlayer(
+  state: GameState,
+  runtime: BossRuntimeState,
+  bp: BossBlueprint,
+): void {
+  const bossCx = runtime.x + bp.hitboxSize.w / 2;
+  const f = state.foxy;
+  const h = state.hamsy;
+  const fActive = f.hearts > 0 && runtime.winded.foxy <= 0;
+  const hActive = h.hearts > 0 && runtime.winded.hamsy <= 0;
+  const fCx = f.x + f.w / 2;
+  const hCx = h.x + h.w / 2;
+  let playerCx: number;
+  if (fActive && !hActive) playerCx = fCx;
+  else if (hActive && !fActive) playerCx = hCx;
+  else playerCx = Math.abs(fCx - bossCx) <= Math.abs(hCx - bossCx) ? fCx : hCx;
+  runtime.facing = playerCx >= bossCx ? 1 : -1;
+}
+
+function steerBossSpring(
+  state: GameState,
+  runtime: BossRuntimeState,
+  bp: BossBlueprint,
   tx: number,
   ty: number,
-  speed: number,
+  maxSpeed: number,
+  dt: number,
+  applyBob = true,
+): void {
+  const stiffness = bp.springStiffness ?? 42;
+  const damping = bp.springDamping ?? 8.5;
+  const bobAmp = bp.hoverBobAmp ?? 7;
+  const goalY = applyBob ? ty + Math.sin(runtime.hoverPhase) * bobAmp : ty;
+
+  const ax = (tx - runtime.x) * stiffness - runtime.vx * damping;
+  const ay = (goalY - runtime.y) * stiffness - runtime.vy * damping;
+  runtime.vx += ax * dt;
+  runtime.vy += ay * dt;
+
+  const speed = Math.hypot(runtime.vx, runtime.vy);
+  if (speed > maxSpeed && speed > 0) {
+    const scale = maxSpeed / speed;
+    runtime.vx *= scale;
+    runtime.vy *= scale;
+  }
+
+  runtime.x += runtime.vx * dt;
+  runtime.y += runtime.vy * dt;
+
+  updateBossTilt(runtime, bp, dt);
+  clampBossToArenaAndFloor(state, runtime, bp);
+}
+
+function diveBossStraight(
+  state: GameState,
+  runtime: BossRuntimeState,
+  bp: BossBlueprint,
+  tx: number,
+  ty: number,
+  diveSpeed: number,
   dt: number,
 ): void {
   const dx = tx - runtime.x;
   const dy = ty - runtime.y;
   const dist = Math.hypot(dx, dy);
-  if (dist <= 1) {
+  if (dist <= 2) {
     runtime.x = tx;
     runtime.y = ty;
     runtime.vx = 0;
     runtime.vy = 0;
-    return;
+  } else {
+    const step = Math.min(dist, diveSpeed * dt);
+    runtime.vx = (dx / dist) * diveSpeed;
+    runtime.vy = (dy / dist) * diveSpeed;
+    runtime.x += (dx / dist) * step;
+    runtime.y += (dy / dist) * step;
   }
-  const step = Math.min(dist, speed * dt);
-  runtime.vx = (dx / dist) * speed;
-  runtime.vy = (dy / dist) * speed;
-  runtime.x += (dx / dist) * step;
-  runtime.y += (dy / dist) * step;
   if (Math.abs(dx) > 4) {
     runtime.facing = dx >= 0 ? 1 : -1;
   }
+  updateBossTilt(runtime, bp, dt);
+  clampBossToArenaAndFloor(state, runtime, bp);
+}
+
+function enterStaggerFall(
+  ctx: MechanicPluginStepContext,
+  runtime: BossRuntimeState,
+  bp: BossBlueprint,
+  lockX: number | undefined,
+  lockY: number | undefined,
+): void {
+  const { state } = ctx;
+  runtime.projectiles = [];
+  runtime.drones = [];
+  runtime.behavior = "stagger_fall";
+  runtime.vx = 0;
+  runtime.vy = 0;
+  runtime.diveLocked = false;
+  runtime.resonanceShieldActive = false;
+  runtime.triggeredFlags.attackFired = false;
+
+  const targetX = clamp(
+    lockX ?? runtime.x,
+    runtime.arenaBounds.x,
+    Math.max(
+      runtime.arenaBounds.x,
+      runtime.arenaBounds.x + runtime.arenaBounds.w - bp.hitboxSize.w,
+    ),
+  );
+  const floorY =
+    lockY ??
+    getArenaFloorY(
+      state,
+      runtime,
+      targetX + bp.hitboxSize.w / 2,
+      runtime.y,
+      bp.hitboxSize.w,
+    );
+  const targetY = floorY - bp.hitboxSize.h;
+
+  runtime.staggerStartX = runtime.x;
+  runtime.staggerStartY = runtime.y;
+  runtime.staggerTargetX = targetX;
+  runtime.staggerTargetY = targetY;
+  runtime.staggerFallTimer = 0;
+  runtime.staggerFallDuration = clamp(
+    Math.hypot(targetX - runtime.x, targetY - runtime.y) / 900,
+    0.28,
+    0.40,
+  );
+  runtime.behaviorTimer = runtime.staggerFallDuration;
 }
 
 function enterVulnerable(
@@ -380,14 +561,13 @@ function enterVulnerable(
   runtime: BossRuntimeState,
   bp: BossBlueprint,
   phaseSpec: BossPhaseBlueprint,
-  lockX: number | undefined,
-  lockY: number | undefined,
 ): void {
   runtime.behavior = "vulnerable";
-  runtime.x = lockX ?? runtime.x;
-  runtime.y = (lockY ?? runtime.y + bp.hitboxSize.h) - bp.hitboxSize.h;
+  runtime.x = runtime.staggerTargetX;
+  runtime.y = runtime.staggerTargetY;
   runtime.vx = 0;
   runtime.vy = 0;
+  runtime.tiltRad = 0;
   runtime.staggerTimer = phaseSpec.staggerDurationSec;
   runtime.maxStaggerTimer = phaseSpec.staggerDurationSec;
   runtime.behaviorTimer = phaseSpec.staggerDurationSec;
@@ -398,7 +578,7 @@ function enterVulnerable(
   if (phaseSpec.onExposeBanter && !runtime.triggeredFlags[flagKey]) {
     runtime.triggeredFlags[flagKey] = true;
     for (const item of phaseSpec.onExposeBanter) {
-      ctx.enqueueBanter(item);
+      ctx.enqueueBanter({ ...item, priority: "boss" });
     }
   }
 
@@ -431,12 +611,47 @@ function stepWindedAndHearts(
     { id: "hamsy", otherId: "foxy", p: h, other: f },
   ];
 
-  // 1. Freeze winded heroes and check partner bubble revival
+  // 1. Floor-settle winded heroes and check partner bubble revival
   for (const { id, otherId, p, other } of players) {
     if (runtime.winded[id] <= 0) continue;
 
     const anchor = runtime.windedAnchors?.[id];
     if (anchor) {
+      if (!anchor.grounded) {
+        const nextVy = Math.min(560, (anchor.vy ?? 0) + 960 * dt);
+        const prevBottom = anchor.y + p.h;
+        let nextY = anchor.y + nextVy * dt;
+        let floorY = runtime.arenaBounds.y + runtime.arenaBounds.h;
+
+        const pLeft = anchor.x;
+        const pRight = anchor.x + p.w;
+        for (const plat of state.platforms) {
+          if (
+            plat.x + plat.w > pLeft &&
+            plat.x < pRight &&
+            plat.y >= prevBottom - 4
+          ) {
+            if (plat.y < floorY) floorY = plat.y;
+          }
+        }
+        for (const b of state.gearBridges) {
+          if (b.progress > 0.55) {
+            const bw = b.w * b.progress;
+            if (b.x + bw > pLeft && b.x < pRight && b.y >= prevBottom - 4) {
+              if (b.y < floorY) floorY = b.y;
+            }
+          }
+        }
+
+        if (nextY + p.h >= floorY) {
+          nextY = floorY - p.h;
+          anchor.vy = 0;
+          anchor.grounded = true;
+        } else {
+          anchor.vy = nextVy;
+        }
+        anchor.y = nextY;
+      }
       p.x = anchor.x;
       p.y = anchor.y;
     }
@@ -530,7 +745,20 @@ function stepProjectilesAndDrones(
   const remainingProj = [];
   for (const proj of runtime.projectiles) {
     proj.x += proj.vx * dt;
-    proj.y += proj.vy * dt;
+    if (proj.kind === "saw_gear") {
+      const floorSawY = deckY - 22;
+      if (proj.y < floorSawY) {
+        proj.vy = Math.min(480, Math.max(220, proj.vy) + 360 * dt);
+        proj.y = Math.min(floorSawY, proj.y + proj.vy * dt);
+        if (proj.y >= floorSawY) {
+          proj.vy = 0;
+        }
+      } else {
+        proj.y += proj.vy * dt;
+      }
+    } else {
+      proj.y += proj.vy * dt;
+    }
     proj.life -= dt;
     if (
       proj.life <= 0 ||
@@ -566,6 +794,13 @@ function stepProjectilesAndDrones(
   for (const d of runtime.drones) {
     d.life -= dt;
     if (d.life <= 0) continue;
+
+    const targetDroneY = deckY - 34;
+    if (d.y < targetDroneY) {
+      d.y = Math.min(targetDroneY, d.y + 220 * dt);
+    } else if (d.y > targetDroneY) {
+      d.y = Math.max(targetDroneY, d.y - 220 * dt);
+    }
 
     if (state.decoy) {
       const distToDecoy = Math.hypot(state.decoy.x - d.x, state.decoy.y - d.y);
@@ -661,14 +896,16 @@ function fireAttack(
     }
   } else if (attack.kind === "saw_gear_wave") {
     const dir = bossCx <= arenaCx ? 1 : -1;
+    runtime.facing = dir;
     runtime.seq += 1;
+    const spawnY = Math.min(bossCy + 10, deckY - 22);
     runtime.projectiles.push({
       id: `saw-${runtime.seq}`,
       kind: "saw_gear",
-      x: bossCx,
-      y: deckY - 22,
+      x: bossCx + dir * 20,
+      y: spawnY,
       vx: dir * 235 * speedScale,
-      vy: 0,
+      vy: spawnY < deckY - 22 ? 220 * speedScale : 0,
       r: 12,
       life: 4.5,
     });
@@ -696,7 +933,7 @@ function fireAttack(
           runtime.arenaBounds.x + 36,
           runtime.arenaBounds.x + runtime.arenaBounds.w - 36,
         ),
-        y: deckY - 34,
+        y: bossCy,
         vx: 0,
         targetX: bossCx,
         life: 7.0,
@@ -717,6 +954,14 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
   if (runtime.hudGlitchTimer > 0) {
     runtime.hudGlitchTimer = Math.max(0, runtime.hudGlitchTimer - dt);
   }
+  if ((runtime.hitFlashTimer ?? 0) > 0) {
+    runtime.hitFlashTimer = Math.max(0, runtime.hitFlashTimer - dt);
+  }
+  if ((runtime.armorBurstTimer ?? 0) > 0) {
+    runtime.armorBurstTimer = Math.max(0, runtime.armorBurstTimer - dt);
+  }
+  runtime.hoverPhase =
+    (runtime.hoverPhase ?? 0) + dt * (bp.hoverBobFreq ?? 2.8);
 
   const didReset = stepWindedAndHearts(ctx, runtime, bp);
   if (didReset) {
@@ -765,72 +1010,107 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
     if (!runtime.triggeredFlags.introQueued) {
       runtime.triggeredFlags.introQueued = true;
       for (const item of bp.introBanter) {
-        ctx.enqueueBanter(item);
+        ctx.enqueueBanter({ ...item, priority: "boss" });
       }
     }
-    moveBossToward(runtime, runtime.spawnPos.x, bp.hoverY, 120, dt);
+    steerBossSpring(state, runtime, bp, runtime.spawnPos.x, bp.hoverY, 150, dt, true);
+    updateBossFacingTowardPlayer(state, runtime, bp);
     runtime.behaviorTimer -= dt;
     evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
     if (runtime.behaviorTimer <= 0) {
       const firstAttack = getAttackSpec(phaseSpec, 0);
       runtime.attackIndex = 0;
       runtime.activeAttackKind = firstAttack.kind;
+      runtime.diveLocked = false;
       runtime.behavior = "telegraph";
       runtime.behaviorTimer = Math.max(0.7, firstAttack.telegraphSec);
     }
   } else if (runtime.behavior === "telegraph") {
-    let attack = getAttackSpec(phaseSpec, runtime.attackIndex);
+    const attack = getAttackSpec(phaseSpec, runtime.attackIndex);
+    const diveLockSec = bp.diveLockSec ?? 0.25;
 
-    // Decoy lure locks searchlight_dive onto baited anvil_pad!
-    if (phaseSpec.exposeMode === "decoy_anvil" && state.decoy) {
-      const decoyCx = state.decoy.x + 8;
-      const decoyCy = state.decoy.y + 9;
-      for (const c of runtime.contraptions) {
-        if (c.kind === "anvil_pad" && distToRect(decoyCx, decoyCy, c) <= 56) {
-          runtime.activeAttackKind = "searchlight_dive";
-          runtime.targetX = c.x + c.w / 2 - hitbox.w / 2;
-          runtime.targetY = c.y - hitbox.h;
-          break;
+    if (!runtime.diveLocked) {
+      // Decoy lure locks searchlight_dive onto baited anvil_pad!
+      let decoyBaited = false;
+      if (phaseSpec.exposeMode === "decoy_anvil" && state.decoy) {
+        const decoyCx = state.decoy.x + 8;
+        const decoyCy = state.decoy.y + 9;
+        for (const c of runtime.contraptions) {
+          if (c.kind !== "anvil_pad") continue;
+          const padCx = c.x + c.w / 2;
+          if (
+            Math.abs(decoyCx - padCx) <= c.w / 2 + 28 &&
+            Math.abs(decoyCy - c.y) <= 44
+          ) {
+            runtime.activeAttackKind = "searchlight_dive";
+            runtime.targetX = padCx - hitbox.w / 2;
+            runtime.targetY = c.y - hitbox.h;
+            decoyBaited = true;
+            break;
+          }
         }
+      }
+
+      const preKind = runtime.activeAttackKind ?? attack.kind;
+      if (!decoyBaited) {
+        if (preKind === "searchlight_dive") {
+          const fCx = state.foxy.x + state.foxy.w / 2;
+          runtime.targetX = clamp(
+            fCx - hitbox.w / 2,
+            runtime.arenaBounds.x + 24,
+            runtime.arenaBounds.x + runtime.arenaBounds.w - hitbox.w - 24,
+          );
+          runtime.targetY = deckY - hitbox.h;
+        } else if (preKind === "saw_gear_wave") {
+          const sideX =
+            runtime.x + hitbox.w / 2 <= arenaCx
+              ? runtime.arenaBounds.x + 48
+              : runtime.arenaBounds.x + runtime.arenaBounds.w - hitbox.w - 48;
+          runtime.targetX = sideX;
+          runtime.targetY = bp.hoverY + 18;
+        } else {
+          runtime.targetX = arenaCx - hitbox.w / 2;
+          runtime.targetY = bp.hoverY;
+        }
+      }
+
+      if (preKind === "searchlight_dive" && runtime.behaviorTimer <= diveLockSec) {
+        runtime.diveLocked = true;
       }
     }
 
     const kind = runtime.activeAttackKind ?? attack.kind;
-    if (kind !== "searchlight_dive" || !state.decoy) {
-      if (kind === "searchlight_dive") {
-        const fCx = state.foxy.x + state.foxy.w / 2;
-        runtime.targetX = clamp(
-          fCx - hitbox.w / 2,
-          runtime.arenaBounds.x + 24,
-          runtime.arenaBounds.x + runtime.arenaBounds.w - hitbox.w - 24,
-        );
-        runtime.targetY = deckY - hitbox.h;
-      } else if (kind === "saw_gear_wave") {
-        const sideX =
-          runtime.x + hitbox.w / 2 <= arenaCx
-            ? runtime.arenaBounds.x + 48
-            : runtime.arenaBounds.x + runtime.arenaBounds.w - hitbox.w - 48;
-        runtime.targetX = sideX;
-        runtime.targetY = bp.hoverY + 18;
-      } else {
-        runtime.targetX = arenaCx - hitbox.w / 2;
-        runtime.targetY = bp.hoverY;
-      }
-    }
-
     const hoverTargetY = kind === "searchlight_dive" ? bp.hoverY : runtime.targetY;
-    moveBossToward(runtime, runtime.targetX, hoverTargetY, 190, dt);
+    steerBossSpring(state, runtime, bp, runtime.targetX, hoverTargetY, 210, dt, true);
     pullTowardCondenser();
+    clampBossToArenaAndFloor(state, runtime, bp);
+    if (kind === "saw_gear_wave") {
+      const bossCx = runtime.x + hitbox.w / 2;
+      runtime.facing = bossCx <= arenaCx ? 1 : -1;
+    } else {
+      updateBossFacingTowardPlayer(state, runtime, bp);
+    }
     evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
 
     const exposeRes = evaluateBossExpose(state, runtime, runtime, phaseSpec);
     if (exposeRes.exposed) {
-      enterVulnerable(ctx, runtime, bp, phaseSpec, exposeRes.lockX, exposeRes.lockY);
+      enterStaggerFall(ctx, runtime, bp, exposeRes.lockX, exposeRes.lockY);
     } else {
       runtime.behaviorTimer -= dt;
       if (runtime.behaviorTimer <= 0) {
+        const resolvedAttack =
+          runtime.activeAttackKind && runtime.activeAttackKind !== attack.kind
+            ? (phaseSpec.attacks.find(
+                (a) => a.kind === runtime.activeAttackKind,
+              ) ?? attack)
+            : attack;
         runtime.behavior = "attack";
-        runtime.behaviorTimer = Math.max(0.4, attack.activeSec);
+        runtime.behaviorTimer = Math.max(
+          0.4,
+          resolvedAttack.kind === "searchlight_dive"
+            ? Math.max(1.25, resolvedAttack.activeSec)
+            : resolvedAttack.activeSec,
+        );
         runtime.triggeredFlags.attackFired = false;
       }
     }
@@ -840,20 +1120,27 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
     const speedScale = attack.speedScale ?? 1;
 
     if (kind === "searchlight_dive") {
-      if (phaseSpec.exposeMode === "decoy_anvil" && state.decoy) {
-        const decoyCx = state.decoy.x + 8;
-        const decoyCy = state.decoy.y + 9;
-        for (const c of runtime.contraptions) {
-          if (c.kind === "anvil_pad" && distToRect(decoyCx, decoyCy, c) <= 56) {
-            runtime.targetX = c.x + c.w / 2 - hitbox.w / 2;
-            runtime.targetY = c.y - hitbox.h;
-            break;
-          }
-        }
-      }
-      moveBossToward(runtime, runtime.targetX, runtime.targetY, 340 * speedScale, dt);
+      const diveSpeed = (bp.diveSpeed ?? 520) * speedScale;
+      diveBossStraight(
+        state,
+        runtime,
+        bp,
+        runtime.targetX,
+        runtime.targetY,
+        diveSpeed,
+        dt,
+      );
     } else if (kind === "dual_shockwave") {
-      moveBossToward(runtime, runtime.targetX, deckY - hitbox.h, 300 * speedScale, dt);
+      steerBossSpring(
+        state,
+        runtime,
+        bp,
+        runtime.targetX,
+        deckY - hitbox.h,
+        300 * speedScale,
+        dt,
+        false,
+      );
       if (
         !runtime.triggeredFlags.attackFired &&
         Math.abs(runtime.y - (deckY - hitbox.h)) <= 12
@@ -861,17 +1148,30 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
         runtime.triggeredFlags.attackFired = true;
         fireAttack(runtime, bp, { ...attack, kind }, deckY);
       }
-    } else if (!runtime.triggeredFlags.attackFired) {
-      runtime.triggeredFlags.attackFired = true;
-      fireAttack(runtime, bp, { ...attack, kind }, deckY);
+    } else {
+      if (!runtime.triggeredFlags.attackFired) {
+        runtime.triggeredFlags.attackFired = true;
+        fireAttack(runtime, bp, { ...attack, kind }, deckY);
+      }
+      steerBossSpring(
+        state,
+        runtime,
+        bp,
+        runtime.targetX,
+        runtime.targetY,
+        180,
+        dt,
+        true,
+      );
     }
 
     pullTowardCondenser();
+    clampBossToArenaAndFloor(state, runtime, bp);
     evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
 
     const exposeRes = evaluateBossExpose(state, runtime, runtime, phaseSpec);
     if (exposeRes.exposed) {
-      enterVulnerable(ctx, runtime, bp, phaseSpec, exposeRes.lockX, exposeRes.lockY);
+      enterStaggerFall(ctx, runtime, bp, exposeRes.lockX, exposeRes.lockY);
     } else {
       runtime.behaviorTimer -= dt;
       if (runtime.behaviorTimer <= 0) {
@@ -879,19 +1179,50 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
           runtime.triggeredFlags.attackFired = true;
           fireAttack(runtime, bp, { ...attack, kind }, deckY);
         }
+        runtime.diveLocked = false;
         runtime.behavior = "recovering";
         runtime.behaviorTimer = Math.max(0.3, attack.cooldownSec);
         runtime.triggeredFlags.attackFired = false;
       }
     }
+  } else if (runtime.behavior === "stagger_fall") {
+    runtime.staggerFallTimer += dt;
+    const dur = Math.max(0.01, runtime.staggerFallDuration || 0.3);
+    const t = clamp(runtime.staggerFallTimer / dur, 0, 1);
+    const prevX = runtime.x;
+    const prevY = runtime.y;
+    runtime.x =
+      runtime.staggerStartX + (runtime.staggerTargetX - runtime.staggerStartX) * t;
+    const baseY =
+      runtime.staggerStartY + (runtime.staggerTargetY - runtime.staggerStartY) * t;
+    runtime.y = baseY - Math.sin(t * Math.PI) * 28;
+    runtime.vx = dt > 0 ? (runtime.x - prevX) / dt : 0;
+    runtime.vy = dt > 0 ? (runtime.y - prevY) / dt : 0;
+    const maxTilt = bp.maxTiltRad ?? 0.22;
+    const targetTilt = clamp((runtime.vx / 320) * maxTilt, -maxTilt, maxTilt);
+    runtime.tiltRad = clamp(
+      (runtime.tiltRad ?? 0) +
+        (targetTilt - (runtime.tiltRad ?? 0)) * Math.min(1, dt * 12),
+      -maxTilt,
+      maxTilt,
+    );
+    runtime.behaviorTimer = Math.max(0, dur - runtime.staggerFallTimer);
+
+    evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
+
+    if (t >= 1) {
+      enterVulnerable(ctx, runtime, bp, phaseSpec);
+    }
   } else if (runtime.behavior === "recovering") {
-    moveBossToward(runtime, arenaCx - hitbox.w / 2, bp.hoverY, 175, dt);
+    steerBossSpring(state, runtime, bp, arenaCx - hitbox.w / 2, bp.hoverY, 195, dt, true);
     pullTowardCondenser();
+    clampBossToArenaAndFloor(state, runtime, bp);
+    updateBossFacingTowardPlayer(state, runtime, bp);
     evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
 
     const exposeRes = evaluateBossExpose(state, runtime, runtime, phaseSpec);
     if (exposeRes.exposed) {
-      enterVulnerable(ctx, runtime, bp, phaseSpec, exposeRes.lockX, exposeRes.lockY);
+      enterStaggerFall(ctx, runtime, bp, exposeRes.lockX, exposeRes.lockY);
     } else {
       runtime.behaviorTimer -= dt;
       if (runtime.behaviorTimer <= 0) {
@@ -899,6 +1230,7 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
           (runtime.attackIndex + 1) % Math.max(1, phaseSpec.attacks.length);
         const nextAttack = getAttackSpec(phaseSpec, runtime.attackIndex);
         runtime.activeAttackKind = nextAttack.kind;
+        runtime.diveLocked = false;
         runtime.behavior = "telegraph";
         runtime.behaviorTimer = Math.max(0.7, nextAttack.telegraphSec);
       }
@@ -906,22 +1238,25 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
   } else if (runtime.behavior === "vulnerable") {
     runtime.vx = 0;
     runtime.vy = 0;
+    runtime.tiltRad = 0;
     runtime.staggerTimer = Math.max(0, runtime.staggerTimer - dt);
     runtime.behaviorTimer = runtime.staggerTimer;
 
     const strikeRes = evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
     if (strikeRes.struck) {
       runtime.hp = Math.max(0, runtime.hp - 1);
+      runtime.hitFlashTimer = 0.24;
+      runtime.armorBurstTimer = 0.55;
+      runtime.hitCount = (runtime.hitCount ?? 0) + 1;
       runtime.projectiles = [];
       runtime.drones = [];
-      ctx.emitParticles(
-        runtime.x + hitbox.w / 2,
-        runtime.y + hitbox.h / 2,
-        22,
-        "#ff6624",
-        150,
-        -100,
-      );
+      state.hitstopTimer = 0.08;
+
+      const burstX = runtime.x + hitbox.w / 2;
+      const burstY = runtime.y + hitbox.h / 2;
+      ctx.emitParticles(burstX, burstY, 22, "#ff6624", 150, -100);
+      ctx.emitParticles(burstX, burstY, 14, "#e3b254", 180, -120);
+      ctx.emitParticles(burstX, burstY, 12, "#f0e6d2", 160, -90);
 
       if (runtime.hp > 0) {
         runtime.phase = Math.min(bp.phases.length, runtime.phase + 1);
@@ -951,12 +1286,13 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
         }
 
         for (const item of phaseSpec.onHitBanter ?? []) {
-          ctx.enqueueBanter(item);
+          ctx.enqueueBanter({ ...item, priority: "boss" });
         }
         for (const item of nextPhase.onEnterBanter ?? []) {
-          ctx.enqueueBanter(item);
+          ctx.enqueueBanter({ ...item, priority: "boss" });
         }
 
+        runtime.diveLocked = false;
         runtime.behavior = "phase_transition";
         runtime.behaviorTimer = 0.9;
         runtime.attackIndex = 0;
@@ -969,7 +1305,7 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
         runtime.gramophoneTimer = 0;
 
         for (const item of bp.defeatBanter) {
-          ctx.enqueueBanter(item);
+          ctx.enqueueBanter({ ...item, priority: "boss" });
         }
 
         if (!runtime.bonusAwarded) {
@@ -990,17 +1326,20 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
         (runtime.attackIndex + 1) % Math.max(1, phaseSpec.attacks.length);
       const nextAttack = getAttackSpec(phaseSpec, runtime.attackIndex);
       runtime.activeAttackKind = nextAttack.kind;
+      runtime.diveLocked = false;
       runtime.behavior = "telegraph";
       runtime.behaviorTimer = Math.max(0.7, nextAttack.telegraphSec);
     }
   } else if (runtime.behavior === "phase_transition") {
-    moveBossToward(runtime, arenaCx - hitbox.w / 2, bp.hoverY, 220, dt);
+    steerBossSpring(state, runtime, bp, arenaCx - hitbox.w / 2, bp.hoverY, 220, dt, true);
+    updateBossFacingTowardPlayer(state, runtime, bp);
     evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
     runtime.behaviorTimer -= dt;
     if (runtime.behaviorTimer <= 0) {
       const nextAttack = getAttackSpec(phaseSpec, 0);
       runtime.attackIndex = 0;
       runtime.activeAttackKind = nextAttack.kind;
+      runtime.diveLocked = false;
       runtime.behavior = "telegraph";
       runtime.behaviorTimer = Math.max(0.7, nextAttack.telegraphSec);
     }

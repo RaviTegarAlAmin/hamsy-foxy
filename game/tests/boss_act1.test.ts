@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { verifyBossEncounterHeadless } from "../src/boss/boss_verifier.js";
+import {
+  computeBossCoopInputs,
+  moveTowardInput,
+  verifyBossEncounterHeadless,
+} from "../src/boss/boss_verifier.js";
 import { ensureBossRuntime, handleBossArenaHazardHit } from "../src/boss/fsm.js";
 import { getBossBlueprint } from "../src/boss/registry.js";
-import type { BossBehaviorState, BossRuntimeState } from "../src/boss/types.js";
+import type { BossStagePropConfig } from "../src/boss/types.js";
 import { getWorlds, isUnlockRuleSatisfied, resolveStageLevel } from "../src/content/registry.js";
 import { CORVUS_DOPPELGANGER_BOSS_ID } from "../src/content/worlds/act1_courtyard/bosses/corvus_doppelganger.boss.js";
-import { createLevelStateFromDef, stepGame } from "../src/engine.js";
+import { computeCameraTarget, createLevelStateFromDef, stepGame } from "../src/engine.js";
 import { SaveStore } from "../src/save.js";
-import { FIXED_DT, type GameState, type PlayerInput, emptyInput } from "../src/types.js";
+import {
+  FIXED_DT,
+  type GameState,
+  type PlayerInput,
+  type Rect,
+  VIEW_H,
+  VIEW_W,
+  emptyInput,
+} from "../src/types.js";
 
 function stepTicks(
   state: GameState,
@@ -39,6 +51,12 @@ describe("Act 1-7 Boss: Automaton Corvus Mk. I", () => {
       expect(p.hamsySoloExpose).toBe(false);
       expect(p.passed).toBe(true);
     }
+
+    expect(report.maxBossFrameDelta).toBeLessThanOrEqual(28);
+    expect(report.maxPlayerFrameDelta).toBeLessThanOrEqual(28);
+    expect(report.solidOverlapCount).toBe(0);
+    expect(report.offscreenFrames).toBeLessThanOrEqual(15);
+    expect(report.minPlayerHearts).toBeGreaterThanOrEqual(1);
   });
 
   it("supports 3-heart arena i-frames, 8.0s Winded Bubble partner tag-revive (1 heart), and normal phase wipe reset", () => {
@@ -123,57 +141,60 @@ describe("Act 1-7 Boss: Automaton Corvus Mk. I", () => {
     runtime.x = 640;
     runtime.y = bp.hoverY;
 
-    // Step 1 (Tab to Foxy): step onto plate-condenser-ground (x=540..592, y=652), drop Decoy [F], then walk away
-    state.foxy.x = 550;
-    state.foxy.y = 608;
-    state.foxy.onGround = true;
-    state = stepTicks(state, 1, { ability3: true });
+    // Step 1 (Tab to Foxy, pure PlayerInput): run to plate-condenser-ground (x=540..592, y=652), drop Decoy [F]
+    for (let i = 0; i < 240 && !state.decoy; i += 1) {
+      const f = state.foxy;
+      const fIn = moveTowardInput(f.x, f.y, f.w, f.h, f.onGround, 566, 652, 10, state);
+      if (Math.abs(f.x + f.w / 2 - 566) <= 18 && f.onGround && f.decoyCooldown <= 0) {
+        fIn.ability3 = true;
+      }
+      state = stepGame(state, { ...emptyInput(), ...fIn }, emptyInput(), FIXED_DT);
+    }
     expect(state.decoy).not.toBeNull();
 
     // Foxy moves off the plate; Decoy alone keeps plate-condenser-ground pressed & exposes Corvus
-    const isBehavior = (rt: BossRuntimeState, b: BossBehaviorState) =>
-      rt.behavior === b;
-    for (let i = 0; i < 60 && !isBehavior(runtime, "vulnerable"); i += 1) {
-      state = stepTicks(state, 1, { left: true });
+    for (
+      let i = 0;
+      i < 90 && (ensureBossRuntime(state)!.behavior !== "vulnerable" || state.foxy.x + state.foxy.w > 530);
+      i += 1
+    ) {
+      const fIn: Partial<PlayerInput> = state.foxy.x + state.foxy.w > 510 ? { left: true } : {};
+      state = stepTicks(state, 1, fIn);
     }
     expect(state.plates.find((p) => p.id === "plate-condenser-ground")?.pressed).toBe(true);
     expect(runtime.behavior).toBe("vulnerable");
 
-    // Step 2 (Tab to Hamsy): Foxy is idle away from plate while Hamsy grabs Nut & Jetpacks to Condenser Clamp (x=780, y=490)
-    state.hamsy.x = 340;
-    state.hamsy.y = 638;
-    state = stepTicks(state, 2); // Pick up nut-boss-floor-l
-    expect(state.hamsy.jetpackFuel).toBeGreaterThan(0.5);
-
-    // Walk horizontally to x>=560 (just left of the x=610 catwalk) BEFORE firing Jetpack, then fly to valve-condenser-clamp (x=780, y=490)
-    for (let frame = 0; frame < 300 && runtime.hp > 0; frame += 1) {
+    // Step 2 (Tab to Hamsy, pure PlayerInput): Foxy is idle away from plate while Hamsy grabs Nut-l,
+    // walks to the open central shaft (x=700..750), Jetpacks straight up, lands on Right Balcony (x=760..880, y=490),
+    // and turns valve-condenser-clamp (x=820, y=490)
+    for (let frame = 0; frame < 420 && runtime.hp > 0; frame += 1) {
       const h = state.hamsy;
       const hCx = h.x + h.w / 2;
       const hBot = h.y + h.h;
-      const hIn: Partial<PlayerInput> = {};
+      let hIn: Partial<PlayerInput> = {};
 
-      if (Math.hypot(780 - hCx, 490 - hBot) <= 44) {
-        hIn.ability2 = true;
-      } else if (hBot > 490 && hCx < 560) {
-        // Walk along y=660 deck/tunnel-roof before thrusting upward (hop over underpass mouth)
-        hIn.right = true;
-        if (h.onGround && h.x + h.w >= 376 && h.x <= 448) {
-          hIn.jump = true;
-        }
-      } else if (hBot > 490 && h.x + h.w > 604 && h.x < 836) {
-        // Clear under-catwalk overhang to left side before thrusting upward
-        hIn.left = true;
-      } else {
-        if (hCx < 774) hIn.right = true;
-        else if (hCx > 786) hIn.left = true;
-        if (
-          hBot > 476 &&
-          h.jetpackFuel > 0.02 &&
-          hCx >= 555 &&
-          hCx <= 865
-        ) {
+      if (Math.abs(820 - hCx) <= 14 && Math.abs(490 - hBot) <= 14) {
+        hIn = { ability2: true };
+      } else if (h.onGround && hBot <= 496 && hCx >= 758 && hCx <= 882) {
+        // On Right Balcony: walk directly to valve-condenser-clamp (x=820)
+        hIn = moveTowardInput(h.x, h.y, h.w, h.h, h.onGround, 820, 490, 6, state);
+      } else if (h.jetpackFuel <= 0.05 && !(hBot <= 490 && hCx >= 758)) {
+        // Grab nut-boss-floor-l (340, 638) from spawn
+        hIn = moveTowardInput(h.x, h.y, h.w, h.h, h.onGround, 340, 646, 8, state, true);
+      } else if (hBot <= 484) {
+        // Above Right Balcony lip (y=490): steer right onto Right Balcony (760..880)
+        if (hCx < 818) hIn.right = true;
+        if (hBot > 482 && h.jetpackFuel > 0.02) {
           hIn.ability2 = true;
         }
+      } else if (hCx >= 700 && hCx <= 750) {
+        // Inside open central shaft (680..760): Jetpack straight up
+        hIn.ability2 = h.jetpackFuel > 0.02;
+        if (hCx < 714) hIn.right = true;
+        else if (hCx > 736) hIn.left = true;
+      } else {
+        // Walk along y=660 deck/tunnel-roof (hopping over 380..448 mouth) to central shaft x=720
+        hIn = moveTowardInput(h.x, h.y, h.w, h.h, h.onGround, 720, hBot, 8, state, true);
       }
       state = stepGame(state, emptyInput(), { ...emptyInput(), ...hIn }, FIXED_DT);
     }
@@ -183,8 +204,9 @@ describe("Act 1-7 Boss: Automaton Corvus Mk. I", () => {
     expect(runtime.gramophoneActive).toBe(true);
   });
 
-  it("completes full 3-phase victory with HUD glitch, progressive sprites, gramophone twist banter, +5 Sunseeds, exit seal open, and Act 2 unlock", () => {
+  it("completes full 3-phase victory with pure PlayerInputs, smooth stagger_fall, zero burial, protected boss banter, camera tracking, HUD glitch, progressive sprites, gramophone twist, +5 Sunseeds, exit seal open, and Act 2 unlock", () => {
     const level = resolveStageLevel("act1-7");
+    const cfg = level.pluginProps!.boss as BossStagePropConfig;
     let state = createLevelStateFromDef(level, -1, 0);
     const initialSunseeds = state.totalSunseeds;
     const runtime = ensureBossRuntime(state)!;
@@ -193,7 +215,15 @@ describe("Act 1-7 Boss: Automaton Corvus Mk. I", () => {
     const observedHudNames: string[] = [];
     const observedVariants: string[] = [];
     const observedBanterTexts: string[] = [];
+    const staggerFallPhases = new Set<number>();
     let sawHudGlitch = false;
+    let maxBossDelta = 0;
+    let maxPlayerDelta = 0;
+    let solidOverlapCount = 0;
+    let offscreenFrames = 0;
+    let phase2VulnerableBottom: number | null = null;
+    let bossBanterOverwritten = false;
+    let vulnerableWithoutStagger = false;
 
     const recordState = (s: GameState) => {
       const rt = ensureBossRuntime(s);
@@ -213,97 +243,143 @@ describe("Act 1-7 Boss: Automaton Corvus Mk. I", () => {
       }
     };
 
-    // Wait out intro
-    for (let i = 0; i < 120 && runtime.behavior === "intro"; i += 1) {
-      state = stepTicks(state, 1);
+    // Drive full 3-phase fight purely with PlayerInputs (zero coordinate teleports!)
+    let postDefeatTicks = 0;
+    for (let tick = 0; tick < 5400; tick += 1) {
+      if (
+        runtime.behavior === "defeated" &&
+        state.banterQueue.length === 0 &&
+        state.activeBanter === null &&
+        postDefeatTicks >= 120
+      ) {
+        break;
+      }
+
+      const prevBossX = runtime.x;
+      const prevBossY = runtime.y;
+      const prevFoxyX = state.foxy.x;
+      const prevFoxyY = state.foxy.y;
+      const prevHamsyX = state.hamsy.x;
+      const prevHamsyY = state.hamsy.y;
+      const prevFoxySwingRopeId = state.foxy.swingRopeId;
+      const prevHamsyInWheelId = state.hamsy.inWheelId;
+      const prevBanter = state.activeBanter ? { ...state.activeBanter } : null;
+
+      const inputs =
+        runtime.behavior === "defeated"
+          ? { foxyIn: emptyInput(), hamsyIn: emptyInput() }
+          : computeBossCoopInputs(state, cfg, bp, tick);
+      state = stepGame(state, inputs.foxyIn, inputs.hamsyIn, FIXED_DT);
       recordState(state);
+
+      if (runtime.behavior === "defeated") {
+        postDefeatTicks += 1;
+      }
+
+      maxBossDelta = Math.max(
+        maxBossDelta,
+        Math.hypot(runtime.x - prevBossX, runtime.y - prevBossY),
+      );
+      if (prevFoxySwingRopeId === state.foxy.swingRopeId) {
+        maxPlayerDelta = Math.max(
+          maxPlayerDelta,
+          Math.hypot(state.foxy.x - prevFoxyX, state.foxy.y - prevFoxyY),
+        );
+      }
+      if (prevHamsyInWheelId === state.hamsy.inWheelId) {
+        maxPlayerDelta = Math.max(
+          maxPlayerDelta,
+          Math.hypot(state.hamsy.x - prevHamsyX, state.hamsy.y - prevHamsyY),
+        );
+      }
+
+      if (runtime.behavior === "stagger_fall") {
+        staggerFallPhases.add(runtime.phase);
+      }
+      if (runtime.behavior === "vulnerable") {
+        if (!staggerFallPhases.has(runtime.phase)) {
+          vulnerableWithoutStagger = true;
+        }
+        if (runtime.phase === 2) {
+          const bot = runtime.y + bp.hitboxSize.h;
+          phase2VulnerableBottom =
+            phase2VulnerableBottom === null ? bot : Math.max(phase2VulnerableBottom, bot);
+        }
+      }
+
+      if (runtime.behavior === "vulnerable" || runtime.behavior === "defeated") {
+        const bossBox: Rect = {
+          x: runtime.x + 2,
+          y: runtime.y + 2,
+          w: bp.hitboxSize.w - 4,
+          h: bp.hitboxSize.h - 4,
+        };
+        for (const plat of state.platforms) {
+          const ox =
+            Math.min(bossBox.x + bossBox.w, plat.x + plat.w) -
+            Math.max(bossBox.x, plat.x);
+          const oy =
+            Math.min(bossBox.y + bossBox.h, plat.y + plat.h) -
+            Math.max(bossBox.y, plat.y);
+          if (ox > 2 && oy > 2) {
+            solidOverlapCount += 1;
+          }
+        }
+      }
+
+      if (
+        prevBanter &&
+        (prevBanter.priority === "boss" || prevBanter.speaker === "corvus") &&
+        prevBanter.timer > FIXED_DT + 1e-6 &&
+        state.activeBanter &&
+        state.activeBanter.text !== prevBanter.text &&
+        state.activeBanter.priority !== "boss" &&
+        state.activeBanter.speaker !== "corvus"
+      ) {
+        bossBanterOverwritten = true;
+      }
+
+      if (runtime.behavior !== "intro" && runtime.behavior !== "defeated") {
+        const cam = state.camera;
+        const viewW = VIEW_W / Math.max(0.1, cam.zoom);
+        const viewH = VIEW_H / Math.max(0.1, cam.zoom);
+        const bossCx = runtime.x + bp.hitboxSize.w / 2;
+        const bossCy = runtime.y + bp.hitboxSize.h / 2;
+        if (
+          bossCx < cam.x - 24 ||
+          bossCx > cam.x + viewW + 24 ||
+          bossCy < cam.y - 24 ||
+          bossCy > cam.y + viewH + 24
+        ) {
+          offscreenFrames += 1;
+        }
+      }
     }
 
-    // Drive all 3 phases cleanly through FSM & contraptions
-    // Phase 1: Decoy on anvil-left -> Steam Overload Wheel
-    state.foxy.x = 285;
-    state.foxy.y = 608;
-    state = stepTicks(state, 1, { ability3: true });
-    for (let i = 0; i < 180 && runtime.behavior !== "vulnerable"; i += 1) {
-      state = stepTicks(state, 1);
-      recordState(state);
-    }
-    expect(runtime.behavior).toBe("vulnerable");
+    expect(maxBossDelta).toBeLessThanOrEqual(28);
+    expect(maxPlayerDelta).toBeLessThanOrEqual(28);
+    expect(vulnerableWithoutStagger).toBe(false);
+    expect(Array.from(staggerFallPhases).sort()).toEqual([1, 2, 3]);
+    expect(solidOverlapCount).toBe(0);
+    expect(phase2VulnerableBottom).not.toBeNull();
+    expect(phase2VulnerableBottom!).toBeLessThanOrEqual(662);
+    expect(bossBanterOverwritten).toBe(false);
+    expect(offscreenFrames).toBeLessThanOrEqual(15);
+    expect(state.foxy.hearts).toBeGreaterThanOrEqual(1);
+    expect(state.hamsy.hearts).toBeGreaterThanOrEqual(1);
 
-    state.hamsy.x = 710;
-    state.hamsy.y = 692;
-    for (let i = 0; i < 120 && runtime.hp === 3; i += 1) {
-      state = stepTicks(state, 1, {}, { ability2: true });
-      recordState(state);
-    }
-    expect(runtime.hp).toBe(2);
-    expect(runtime.phase).toBe(2);
+    // Verify computeCameraTarget boss weight (0.35) keeps boss & players framed
+    const camCheck = computeCameraTarget(
+      state.foxy,
+      state.hamsy,
+      state.worldWidth,
+      state.worldHeight,
+      { x: runtime.x, y: runtime.y, w: bp.hitboxSize.w, h: bp.hitboxSize.h },
+    );
+    expect(camCheck.zoom).toBeGreaterThanOrEqual(0.66);
+    expect(camCheck.zoom).toBeLessThanOrEqual(1.0);
+
     expect(sawHudGlitch).toBe(true);
-
-    // Wait out phase 1->2 transition
-    for (let i = 0; i < 90 && runtime.behavior === "phase_transition"; i += 1) {
-      state = stepTicks(state, 1);
-      recordState(state);
-    }
-
-    // Phase 2: Rafter Bird swing through counterweight-belfry -> Belfry Clapper Lever
-    state.foxy.x = 485;
-    state.foxy.y = 525;
-    state.foxy.onGround = false;
-    state = stepTicks(state, 1, { ability2: true });
-    for (let i = 0; i < 120 && runtime.behavior !== "vulnerable"; i += 1) {
-      state = stepTicks(state, 1, { right: true });
-      recordState(state);
-    }
-    expect(runtime.behavior).toBe("vulnerable");
-
-    // Release Bird-Rope cleanly before stepping onto Phase 3 plate
-    state = stepTicks(state, 1, { jump: true });
-    state.foxy.swingRopeId = null;
-    state.foxy.swingRadius = 0;
-    state.foxy.x = 200;
-    state.foxy.y = 608;
-    state.hamsy.x = 650;
-    state.hamsy.y = 468;
-    for (let i = 0; i < 120 && runtime.hp === 2; i += 1) {
-      state = stepTicks(state, 1, {}, { ability2: true });
-      recordState(state);
-    }
-    expect(runtime.hp).toBe(1);
-    expect(runtime.phase).toBe(3);
-
-    // Wait out phase 2->3 transition
-    for (let i = 0; i < 90 && runtime.behavior === "phase_transition"; i += 1) {
-      state = stepTicks(state, 1);
-      recordState(state);
-    }
-
-    // Phase 3: Grounding Plate -> Condenser Clamp
-    state.foxy.x = 550;
-    state.foxy.y = 608;
-    for (let i = 0; i < 180 && runtime.behavior !== "vulnerable"; i += 1) {
-      state = stepTicks(state, 1);
-      recordState(state);
-    }
-    expect(runtime.behavior).toBe("vulnerable");
-
-    state.hamsy.x = 770;
-    state.hamsy.y = 468;
-    for (let i = 0; i < 120 && runtime.hp === 1; i += 1) {
-      state = stepTicks(state, 1, {}, { ability2: true });
-      recordState(state);
-    }
-
-    // Step through defeat & full sequential banterQueue playback
-    for (
-      let i = 0;
-      i < 3600 && (state.banterQueue.length > 0 || state.activeBanter !== null || i < 120);
-      i += 1
-    ) {
-      state = stepTicks(state, 1);
-      recordState(state);
-    }
-
     expect(runtime.hp).toBe(0);
     expect(runtime.behavior).toBe("defeated");
     expect(runtime.gramophoneActive).toBe(true);

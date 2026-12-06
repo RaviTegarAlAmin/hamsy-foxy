@@ -1,4 +1,14 @@
-import { ENGINE_PHYSICS, simulateParabolicArc } from "../pcg/kinematics.js";
+import {
+  ENGINE_PHYSICS,
+  computeFoxyEnvelope,
+  computeHamsyEnvelope,
+  computeMaxTakeoffVx,
+  computeSurfaceRunwayBounds,
+  getLevelStaticSolids,
+  getPluginSolidsForLevel,
+  simulateBodyTrajectory,
+  type RunwaySurfaceCandidate,
+} from "../pcg/kinematics.js";
 import type { KinematicEnvelope, NavEdge, NavSurface } from "../pcg/types.js";
 import {
   FOXY_H,
@@ -158,7 +168,7 @@ function isStandingOnTop(
   return Math.abs(player.y + player.h - block.y) <= 4;
 }
 
-function computeTimedFlipState(
+export function computeTimedFlipState(
   spec: TrapPlatformSpec,
   elapsedSec: number,
 ): TrapPlatformRuntime {
@@ -176,6 +186,21 @@ function computeTimedFlipState(
     return { id: spec.id, phase: "clanking", timer: solidSec - cycleT };
   }
   return { id: spec.id, phase: "open", timer: period - cycleT };
+}
+
+/**
+ * Returns remaining solid time in seconds before a `timed_flip` trap flips open (0 if currently open).
+ */
+export function getTimedFlipRemainingSolidSec(
+  spec: TrapPlatformSpec,
+  elapsedSec: number,
+): number {
+  const solidSec = Math.max(0.1, spec.solidSec ?? 2.4);
+  const openSec = Math.max(0.1, spec.openSec ?? 1.2);
+  const period = solidSec + openSec;
+  const raw = (elapsedSec + (spec.phaseSec ?? 0)) % period;
+  const cycleT = raw < 0 ? raw + period : raw;
+  return cycleT < solidSec ? solidSec - cycleT : 0;
 }
 
 function getRawKineticsProps(
@@ -664,6 +689,14 @@ function bakeTrapGrateSprite(
 
 // ---------------- SOLVER GRAPH HELPERS ----------------
 
+export interface DynamicNavNode {
+  id: string;
+  x: number;
+  w: number;
+  topY: number;
+  stoneKind: "falling" | "timed_flip" | "heavy_drop";
+}
+
 interface NavNode {
   kind: "surface" | "stone";
   id?: string;
@@ -671,6 +704,7 @@ interface NavNode {
   topY: number;
   w: number;
   isHeavyTrap?: boolean;
+  stoneKind?: DynamicNavNode["stoneKind"];
 }
 
 function horizontalNodeGap(a: NavNode, b: NavNode): number {
@@ -681,7 +715,7 @@ function horizontalNodeGap(a: NavNode, b: NavNode): number {
 
 function getSurfaceHeadroomInfo(
   level: LevelDef,
-  s: NavSurface,
+  s: { x: number; w: number; topY: number },
 ): { headroom: number; isTunnel: boolean } {
   let minGap = s.topY;
   let hasTunnelRoof = false;
@@ -689,30 +723,61 @@ function getSurfaceHeadroomInfo(
   const insetRight = s.x + s.w - 1;
   if (insetRight <= insetLeft) return { headroom: s.topY, isTunnel: false };
 
-  for (const p of level.platforms) {
-    const pBottom = p.y + p.h;
-    if (pBottom > s.topY - 1) continue;
-    if (p.x < insetRight && p.x + p.w > insetLeft) {
-      const gap = s.topY - pBottom;
+  const checkOverhead = (r: Rect, isTunnelRoof = false): void => {
+    const rBottom = r.y + r.h;
+    if (rBottom > s.topY - 1) return;
+    if (r.x < insetRight && r.x + r.w > insetLeft) {
+      const gap = s.topY - rBottom;
       if (gap < minGap) minGap = gap;
-      if (p.kind === "tunnel_roof" && gap >= HAMSY_ROLL_H && gap <= 38) {
+      if (isTunnelRoof && gap >= HAMSY_ROLL_H && gap <= 38) {
         hasTunnelRoof = true;
       }
     }
+  };
+
+  for (const p of level.platforms) {
+    checkOverhead(p, p.kind === "tunnel_roof");
   }
+  for (const b of level.gearBridges) {
+    if (b.defaultExtended) checkOverhead(b);
+  }
+  for (const ps of getPluginSolidsForLevel(level)) {
+    checkOverhead(ps);
+  }
+
   const isTunnel =
     hasTunnelRoof || (minGap >= HAMSY_ROLL_H && minGap < HAMSY_H);
   return { headroom: minGap, isTunnel };
 }
 
-function hitsStaticOrHazard(level: LevelDef, rect: Rect): boolean {
-  for (const p of level.platforms) {
-    if (rectsOverlap(rect, p)) return true;
+function hitsStaticOrHazard(
+  level: LevelDef,
+  rect: Rect,
+  who?: CharacterId,
+): boolean {
+  for (const s of getLevelStaticSolids(level, who)) {
+    if (rectsOverlap(rect, s)) return true;
+  }
+  for (const g of level.brassGates) {
+    if (rectsOverlap(rect, g)) return true;
   }
   for (const h of level.hazards) {
     if (rectsOverlap(rect, h)) return true;
   }
   return false;
+}
+
+type RunwayMap = Map<string, { minX: number; maxX: number }>;
+
+function getNodeRunwayBounds(
+  node: NavNode,
+  runwayMap?: RunwayMap,
+): { minX: number; maxX: number } {
+  if (node.id && runwayMap) {
+    const found = runwayMap.get(node.id);
+    if (found) return found;
+  }
+  return { minX: node.x, maxX: node.x + node.w };
 }
 
 function canMoveBetweenNodes(
@@ -722,10 +787,13 @@ function canMoveBetweenNodes(
   role: CharacterId,
   env: KinematicEnvelope,
   allowTunnelForHamsy: boolean,
+  runwayMap?: RunwayMap,
 ): "walk" | "jump" | null {
+  const bodyW = role === "foxy" ? FOXY_W : HAMSY_W;
+  if (a.w < bodyW || b.w < bodyW) return null;
+
   const gap = horizontalNodeGap(a, b);
   const dy = Math.abs(a.topY - b.topY);
-  const bodyW = role === "foxy" ? FOXY_W : HAMSY_W;
   const bodyH =
     role === "foxy"
       ? FOXY_H
@@ -754,12 +822,12 @@ function canMoveBetweenNodes(
       w: Math.max(4, corrRight - corrLeft),
       h: Math.max(4, bodyH - 4),
     };
-    if (!hitsStaticOrHazard(level, corridor)) {
+    if (!hitsStaticOrHazard(level, corridor, role)) {
       return "walk";
     }
   }
 
-  // Parabolic jump or drop onto target node
+  // 60Hz trajectory jump or drop onto target node
   const rise = a.topY - b.topY;
   if (rise > env.maxJumpHeight + 1.5) return null;
   const dropBonus =
@@ -774,51 +842,95 @@ function canMoveBetweenNodes(
   if (b.x + b.w > a.x) takeoffs.push({ startX: maxX, dir: 1 });
   if (b.x < a.x + a.w) takeoffs.push({ startX: minX, dir: -1 });
 
-  const solids = [...level.platforms, ...level.brassGates];
-  const targetRect: Rect = { x: b.x, y: b.topY, w: b.w, h: 16 };
+  const bounds = getNodeRunwayBounds(a, runwayMap);
+  const groundAccel =
+    role === "foxy"
+      ? ENGINE_PHYSICS.foxyGroundAccel
+      : ENGINE_PHYSICS.hamsyGroundAccel;
+  const airControl =
+    role === "foxy"
+      ? ENGINE_PHYSICS.foxyAirControl
+      : ENGINE_PHYSICS.hamsyAirControl;
+  const target = { x: b.x, w: b.w, topY: b.topY };
   const jumpH = role === "foxy" ? FOXY_H : HAMSY_H;
+  const minOverlap = Math.min(8, b.w * 0.45);
 
-  for (const { startX, dir } of takeoffs) {
+  const takeoffRunways = takeoffs.map(({ startX, dir }) => {
+    const runwayPx =
+      dir === 1
+        ? Math.max(0, startX - bounds.minX)
+        : Math.max(0, bounds.maxX - (startX + bodyW));
+    return {
+      startX,
+      dir,
+      maxTakeoffVx: computeMaxTakeoffVx(env.runSpeed, groundAccel, runwayPx),
+    };
+  });
+
+  const tryTrajectory = (
+    startX: number,
+    vx: number,
+    vy: number,
+    steerVx: number,
+    delayedSteer = false,
+    releaseJumpFrame?: number,
+    maxFrames = 140,
+  ): boolean =>
+    simulateBodyTrajectory(level, {
+      startX,
+      startY: a.topY - jumpH,
+      w: bodyW,
+      h: jumpH,
+      vx,
+      vy,
+      target,
+      who: role,
+      steerVx,
+      airControl,
+      delayedSteer,
+      releaseJumpFrame,
+      treatGatesAsSolids: true,
+      maxFrames,
+      minLandingOverlap: minOverlap,
+    }).reached;
+
+  for (const { startX, dir, maxTakeoffVx } of takeoffRunways) {
     for (const frac of [1.0, 0.72, 0.45, 0.2]) {
-      const res = simulateParabolicArc({
-        startX,
-        startY: a.topY - jumpH,
-        w: bodyW,
-        h: jumpH,
-        vx: dir * env.runSpeed * frac,
-        vy: env.jumpVy,
-        targetRect,
-        solids,
-        hazards: level.hazards,
-        gravity: env.gravity,
-        maxFrames: 140,
-      });
-      if (res.reached) {
-        const last = res.points[res.points.length - 1];
-        const overlap =
-          Math.min(last.x + bodyW, b.x + b.w) - Math.max(last.x, b.x);
-        if (overlap >= Math.min(8, b.w * 0.45)) {
+      const steerVx = dir * env.runSpeed * frac;
+      const vx = dir * Math.min(env.runSpeed * frac, maxTakeoffVx);
+      if (tryTrajectory(startX, vx, env.jumpVy, steerVx)) {
+        return "jump";
+      }
+    }
+
+    if (rise > 14) {
+      if (tryTrajectory(startX, 0, env.jumpVy, dir * env.runSpeed * 0.85, true)) {
+        return "jump";
+      }
+    }
+
+    if (b.topY > a.topY + 4) {
+      const dropStartX = dir > 0 ? a.x + a.w : a.x - bodyW;
+      for (const frac of [0.8, 0.35]) {
+        const steerVx = dir * env.runSpeed * frac;
+        const vx = dir * Math.min(env.runSpeed * frac, maxTakeoffVx);
+        if (tryTrajectory(dropStartX, vx, 0, steerVx, false, undefined, 160)) {
           return "jump";
         }
       }
     }
-    if (b.topY > a.topY + 4) {
-      for (const frac of [0.8, 0.35]) {
-        const res = simulateParabolicArc({
-          startX: dir > 0 ? a.x + a.w - bodyW * 0.45 : a.x - bodyW * 0.55,
-          startY: a.topY - jumpH,
-          w: bodyW,
-          h: jumpH,
-          vx: dir * env.runSpeed * frac,
-          vy: 0,
-          targetRect,
-          solids,
-          hazards: level.hazards,
-          gravity: env.gravity,
-          maxFrames: 160,
-        });
-        if (res.reached) {
-          return "jump";
+  }
+
+  // Short-hop (`releaseJumpFrame`) fallback matching `engine.ts` jump-release cut under low ceilings
+  if (rise >= -10 && rise <= 52) {
+    for (const { startX, dir, maxTakeoffVx } of takeoffRunways) {
+      for (const releaseJumpFrame of [7, 8, 10, 14]) {
+        for (const frac of [1.0, 0.72]) {
+          const steerVx = dir * env.runSpeed * frac;
+          const vx = dir * Math.min(env.runSpeed * frac, maxTakeoffVx);
+          if (tryTrajectory(startX, vx, env.jumpVy, steerVx, false, releaseJumpFrame)) {
+            return "jump";
+          }
         }
       }
     }
@@ -827,30 +939,60 @@ function canMoveBetweenNodes(
   return null;
 }
 
-function buildRoleBridgeEdges(
+interface StoneBfsRec {
+  hops: number;
+  firstMode: "walk" | "jump";
+  prevStoneIdx: number;
+}
+
+function collectKineticsStoneNodes(props: KineticsPluginProps): {
+  fallingStones: NavNode[];
+  timedFlipStones: NavNode[];
+  heavyTrapSpecs: TrapPlatformSpec[];
+  heavyTrapStones: NavNode[];
+} {
+  const fallingStones: NavNode[] = (props.fallingBlocks ?? []).map((b) => ({
+    kind: "stone",
+    id: b.id,
+    x: b.x,
+    topY: b.y,
+    w: b.w,
+    stoneKind: "falling",
+  }));
+  const timedFlipStones: NavNode[] = (props.trapPlatforms ?? [])
+    .filter((t) => t.kind === "timed_flip")
+    .map((t) => ({
+      kind: "stone",
+      id: t.id,
+      x: t.x,
+      topY: t.y,
+      w: t.w,
+      stoneKind: "timed_flip",
+    }));
+  const heavyTrapSpecs = (props.trapPlatforms ?? []).filter(
+    (t) => t.kind === "heavy_drop",
+  );
+  const heavyTrapStones: NavNode[] = heavyTrapSpecs.map((t) => ({
+    kind: "stone",
+    id: t.id,
+    x: t.x,
+    topY: t.y,
+    w: t.w,
+    isHeavyTrap: true,
+    stoneKind: "heavy_drop",
+  }));
+  return { fallingStones, timedFlipStones, heavyTrapSpecs, heavyTrapStones };
+}
+
+function filterValidStonesForRole(
   level: LevelDef,
-  surfaces: NavSurface[],
-  surfaceInfo: Map<string, { headroom: number; isTunnel: boolean }>,
   stones: NavNode[],
   role: CharacterId,
-  env: KinematicEnvelope,
-): NavEdge[] {
-  if (stones.length === 0) return [];
-
-  const validSurfaces: NavNode[] = [];
-  for (const s of surfaces) {
-    const info = surfaceInfo.get(s.id)!;
-    if (role === "foxy") {
-      if (!info.isTunnel && info.headroom >= FOXY_H && s.w >= 16) {
-        validSurfaces.push({ kind: "surface", id: s.id, x: s.x, topY: s.topY, w: s.w });
-      }
-    } else if (info.headroom >= HAMSY_ROLL_H && s.w >= 12) {
-      validSurfaces.push({ kind: "surface", id: s.id, x: s.x, topY: s.topY, w: s.w });
-    }
-  }
-
+): NavNode[] {
+  const bodyW = role === "foxy" ? FOXY_W : HAMSY_W;
   const bodyH = role === "foxy" ? FOXY_H : HAMSY_H;
-  const validStones = stones.filter((st) => {
+  return stones.filter((st) => {
+    if (st.w < bodyW) return false;
     const clearanceH = st.isHeavyTrap && role === "hamsy" ? HAMSY_ROLL_H : bodyH;
     const probe: Rect = {
       x: st.x + 2,
@@ -858,11 +1000,17 @@ function buildRoleBridgeEdges(
       w: Math.max(4, st.w - 4),
       h: Math.max(4, clearanceH - 4),
     };
-    return !hitsStaticOrHazard(level, probe);
+    return !hitsStaticOrHazard(level, probe, role);
   });
-  if (validStones.length === 0) return [];
+}
 
-  // Precompute stone -> stone and stone -> surface transitions
+function buildStoneAdjacency(
+  level: LevelDef,
+  validStones: NavNode[],
+  role: CharacterId,
+  env: KinematicEnvelope,
+  runwayMap: RunwayMap,
+): number[][] {
   const stoneToStone: number[][] = validStones.map(() => []);
   for (let i = 0; i < validStones.length; i += 1) {
     for (let j = 0; j < validStones.length; j += 1) {
@@ -878,48 +1026,391 @@ function buildRoleBridgeEdges(
           role,
           env,
           allowRoll,
+          runwayMap,
         )
       ) {
         stoneToStone[i].push(j);
       }
     }
   }
+  return stoneToStone;
+}
+
+function computeStoneBfsFromNode(
+  level: LevelDef,
+  startNode: NavNode,
+  startInfo: { headroom: number; isTunnel: boolean },
+  validStones: NavNode[],
+  stoneToStone: number[][],
+  role: CharacterId,
+  env: KinematicEnvelope,
+  runwayMap: RunwayMap,
+): Map<number, StoneBfsRec> {
+  const distByStone = new Map<number, StoneBfsRec>();
+  const queue: number[] = [];
+
+  for (let si = 0; si < validStones.length; si += 1) {
+    const stone = validStones[si];
+    const allowRoll =
+      role === "hamsy" && (startInfo.isTunnel || Boolean(stone.isHeavyTrap));
+    const mode = canMoveBetweenNodes(
+      level,
+      startNode,
+      stone,
+      role,
+      env,
+      allowRoll,
+      runwayMap,
+    );
+    if (!mode) continue;
+    if (
+      role === "hamsy" &&
+      !startInfo.isTunnel &&
+      startInfo.headroom < HAMSY_H &&
+      mode === "jump"
+    ) {
+      continue;
+    }
+    distByStone.set(si, { hops: 1, firstMode: mode, prevStoneIdx: -1 });
+    queue.push(si);
+  }
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const curRec = distByStone.get(cur)!;
+    for (const nxt of stoneToStone[cur]) {
+      if (!distByStone.has(nxt)) {
+        distByStone.set(nxt, {
+          hops: curRec.hops + 1,
+          firstMode: curRec.firstMode,
+          prevStoneIdx: cur,
+        });
+        queue.push(nxt);
+      }
+    }
+  }
+
+  return distByStone;
+}
+
+function canFoxyDropThroughHeavyTrap(
+  level: LevelDef,
+  fromNode: NavNode,
+  toNode: NavNode,
+  trap: TrapPlatformSpec,
+  foxyEnv: KinematicEnvelope,
+  runwayMap: RunwayMap,
+): boolean {
+  if (trap.w < FOXY_W || toNode.topY <= trap.y + trap.h) return false;
+  if (toNode.x + toNode.w <= trap.x - 48 || toNode.x >= trap.x + trap.w + 48) {
+    return false;
+  }
+
+  const trapNode: NavNode = {
+    kind: "stone",
+    id: trap.id,
+    x: trap.x,
+    topY: trap.y,
+    w: trap.w,
+  };
+  const trapBodyProbe: Rect = {
+    x: trap.x + 2,
+    y: trap.y - FOXY_H + 2,
+    w: Math.max(4, trap.w - 4),
+    h: FOXY_H - 4,
+  };
+  if (hitsStaticOrHazard(level, trapBodyProbe, "foxy")) return false;
+
+  if (
+    canMoveBetweenNodes(
+      level,
+      fromNode,
+      trapNode,
+      "foxy",
+      foxyEnv,
+      false,
+      runwayMap,
+    ) === null
+  ) {
+    return false;
+  }
+
+  const dropStartX = clamp(
+    trap.x + trap.w / 2 - FOXY_W / 2,
+    trap.x,
+    Math.max(trap.x, trap.x + trap.w - FOXY_W),
+  );
+  const dropStartY = trap.y - FOXY_H;
+  for (const vx of [0, 60, -60]) {
+    const res = simulateBodyTrajectory(level, {
+      startX: dropStartX,
+      startY: dropStartY,
+      w: FOXY_W,
+      h: FOXY_H,
+      vx,
+      vy: 0,
+      target: toNode,
+      who: "foxy",
+      steerVx: vx,
+      airControl: ENGINE_PHYSICS.foxyAirControl,
+      ignoreDynamicId: trap.id,
+      ignoreRects: [trap],
+      treatGatesAsSolids: true,
+      maxFrames: 180,
+      minLandingOverlap: 8,
+    });
+    if (res.reached) return true;
+  }
+  return false;
+}
+
+/**
+ * Finds the exact ordered sequence of intermediate `fallingBlocks` / `trapPlatforms`
+ * connecting `fromRect` -> `toRect` for `role`, using `buildRoleBridgeEdges`'s
+ * `canMoveBetweenNodes` + BFS parent trace (plus Foxy `heavy_drop` falls).
+ */
+export function findDynamicStoneChain(
+  level: LevelDef,
+  fromRect: { id?: string; x: number; w: number; topY: number },
+  toRect: { id?: string; x: number; w: number; topY: number },
+  role: CharacterId,
+  surfaces?: NavSurface[],
+): DynamicNavNode[] | null {
+  const props = getRawKineticsProps(level.pluginProps);
+  if (!props) return null;
+
+  const { fallingStones, timedFlipStones, heavyTrapSpecs, heavyTrapStones } =
+    collectKineticsStoneNodes(props);
+  const roleStones =
+    role === "foxy"
+      ? [...fallingStones, ...timedFlipStones]
+      : [...fallingStones, ...timedFlipStones, ...heavyTrapStones];
+
+  const fromNode: NavNode = {
+    kind: "surface",
+    id: fromRect.id ?? "__from__",
+    x: fromRect.x,
+    topY: fromRect.topY,
+    w: fromRect.w,
+  };
+  const toNode: NavNode = {
+    kind: "surface",
+    id: toRect.id ?? "__to__",
+    x: toRect.x,
+    topY: toRect.topY,
+    w: toRect.w,
+  };
+
+  const fromInfo = getSurfaceHeadroomInfo(level, fromRect);
+  const toInfo = getSurfaceHeadroomInfo(level, toRect);
+  const env = role === "foxy" ? computeFoxyEnvelope() : computeHamsyEnvelope();
+
+  const runwayCandidates: Array<RunwaySurfaceCandidate & { id: string }> = [
+    ...(surfaces
+      ? surfaces.map((s) => {
+          const info = getSurfaceHeadroomInfo(level, s);
+          return {
+            id: s.id,
+            x: s.x,
+            w: s.w,
+            topY: s.topY,
+            isTunnel: info.isTunnel,
+            headroom: info.headroom,
+          };
+        })
+      : level.platforms
+          .filter((p) => p.y > 24 && p.w >= 20)
+          .map((p, idx) => {
+            const info = getSurfaceHeadroomInfo(level, {
+              x: p.x,
+              w: p.w,
+              topY: p.y,
+            });
+            return {
+              id: `__plat_${idx}__`,
+              x: p.x,
+              w: p.w,
+              topY: p.y,
+              isTunnel: info.isTunnel,
+              headroom: info.headroom,
+            };
+          })),
+    {
+      id: fromNode.id!,
+      x: fromNode.x,
+      w: fromNode.w,
+      topY: fromNode.topY,
+      isTunnel: fromInfo.isTunnel,
+      headroom: fromInfo.headroom,
+    },
+    {
+      id: toNode.id!,
+      x: toNode.x,
+      w: toNode.w,
+      topY: toNode.topY,
+      isTunnel: toInfo.isTunnel,
+      headroom: toInfo.headroom,
+    },
+    ...fallingStones.map((st) => ({ id: st.id!, x: st.x, w: st.w, topY: st.topY })),
+    ...timedFlipStones.map((st) => ({ id: st.id!, x: st.x, w: st.w, topY: st.topY })),
+    ...heavyTrapStones.map((st) => ({ id: st.id!, x: st.x, w: st.w, topY: st.topY })),
+  ];
+
+  const runwayMap: RunwayMap = new Map();
+  for (const cand of runwayCandidates) {
+    runwayMap.set(
+      cand.id,
+      computeSurfaceRunwayBounds(cand, runwayCandidates, level, role),
+    );
+  }
+
+  const validStones = filterValidStonesForRole(level, roleStones, role);
+  if (validStones.length > 0) {
+    const stoneToStone = buildStoneAdjacency(
+      level,
+      validStones,
+      role,
+      env,
+      runwayMap,
+    );
+    const distByStone = computeStoneBfsFromNode(
+      level,
+      fromNode,
+      fromInfo,
+      validStones,
+      stoneToStone,
+      role,
+      env,
+      runwayMap,
+    );
+
+    let bestEndIdx = -1;
+    let bestHops = Number.POSITIVE_INFINITY;
+    let bestIsWalk = false;
+
+    for (const [si, rec] of distByStone.entries()) {
+      const stone = validStones[si];
+      const allowRoll =
+        role === "hamsy" && (toInfo.isTunnel || Boolean(stone.isHeavyTrap));
+      const exitMode = canMoveBetweenNodes(
+        level,
+        stone,
+        toNode,
+        role,
+        env,
+        allowRoll,
+        runwayMap,
+      );
+      if (!exitMode) continue;
+      if (role === "hamsy" && toInfo.isTunnel && exitMode !== "walk") {
+        continue;
+      }
+      const isWalk =
+        rec.hops === 1 && rec.firstMode === "walk" && exitMode === "walk";
+      if (
+        rec.hops < bestHops ||
+        (rec.hops === bestHops && isWalk && !bestIsWalk)
+      ) {
+        bestEndIdx = si;
+        bestHops = rec.hops;
+        bestIsWalk = isWalk;
+      }
+    }
+
+    if (bestEndIdx >= 0) {
+      const chain: DynamicNavNode[] = [];
+      let curIdx = bestEndIdx;
+      while (curIdx >= 0) {
+        const st = validStones[curIdx];
+        chain.push({
+          id: st.id!,
+          x: st.x,
+          w: st.w,
+          topY: st.topY,
+          stoneKind: st.stoneKind!,
+        });
+        curIdx = distByStone.get(curIdx)?.prevStoneIdx ?? -1;
+      }
+      chain.reverse();
+      return chain;
+    }
+  }
+
+  if (role === "foxy" && toNode.topY > fromNode.topY + 16) {
+    for (const trap of heavyTrapSpecs) {
+      if (
+        canFoxyDropThroughHeavyTrap(
+          level,
+          fromNode,
+          toNode,
+          trap,
+          env,
+          runwayMap,
+        )
+      ) {
+        return [
+          {
+            id: trap.id,
+            x: trap.x,
+            w: trap.w,
+            topY: trap.y,
+            stoneKind: "heavy_drop",
+          },
+        ];
+      }
+    }
+  }
+
+  return null;
+}
+
+function buildRoleBridgeEdges(
+  level: LevelDef,
+  surfaces: NavSurface[],
+  surfaceInfo: Map<string, { headroom: number; isTunnel: boolean }>,
+  stones: NavNode[],
+  role: CharacterId,
+  env: KinematicEnvelope,
+  runwayMap: RunwayMap,
+): NavEdge[] {
+  if (stones.length === 0) return [];
+
+  const validSurfaces: NavNode[] = [];
+  for (const s of surfaces) {
+    const info = surfaceInfo.get(s.id)!;
+    if (role === "foxy") {
+      if (!info.isTunnel && info.headroom >= FOXY_H && s.w >= FOXY_W) {
+        validSurfaces.push({ kind: "surface", id: s.id, x: s.x, topY: s.topY, w: s.w });
+      }
+    } else if (info.headroom >= HAMSY_ROLL_H && s.w >= HAMSY_W) {
+      validSurfaces.push({ kind: "surface", id: s.id, x: s.x, topY: s.topY, w: s.w });
+    }
+  }
+
+  const validStones = filterValidStonesForRole(level, stones, role);
+  if (validStones.length === 0) return [];
+
+  const stoneToStone = buildStoneAdjacency(
+    level,
+    validStones,
+    role,
+    env,
+    runwayMap,
+  );
 
   const edges: NavEdge[] = [];
   for (const startSurf of validSurfaces) {
     const startInfo = surfaceInfo.get(startSurf.id!)!;
-    if (role === "hamsy" && startInfo.isTunnel) {
-      // Hamsy can only leave a tunnel flush across a heavy_drop/timed_flip
-    }
-
-    // BFS over stone indices reached from startSurf
-    const distByStone = new Map<number, { hops: number; firstMode: "walk" | "jump" }>();
-    const queue: number[] = [];
-    for (let si = 0; si < validStones.length; si += 1) {
-      const stone = validStones[si];
-      const allowRoll = role === "hamsy" && (startInfo.isTunnel || Boolean(stone.isHeavyTrap));
-      const mode = canMoveBetweenNodes(level, startSurf, stone, role, env, allowRoll);
-      if (!mode) continue;
-      if (role === "hamsy" && !startInfo.isTunnel && startInfo.headroom < HAMSY_H && mode === "jump") {
-        continue;
-      }
-      distByStone.set(si, { hops: 1, firstMode: mode });
-      queue.push(si);
-    }
-
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      const curRec = distByStone.get(cur)!;
-      for (const nxt of stoneToStone[cur]) {
-        if (!distByStone.has(nxt)) {
-          distByStone.set(nxt, {
-            hops: curRec.hops + 1,
-            firstMode: curRec.firstMode,
-          });
-          queue.push(nxt);
-        }
-      }
-    }
+    const distByStone = computeStoneBfsFromNode(
+      level,
+      startSurf,
+      startInfo,
+      validStones,
+      stoneToStone,
+      role,
+      env,
+      runwayMap,
+    );
 
     if (distByStone.size === 0) continue;
 
@@ -939,6 +1430,7 @@ function buildRoleBridgeEdges(
           role,
           env,
           allowRoll,
+          runwayMap,
         );
         if (!exitMode) continue;
         if (role === "hamsy" && targetInfo.isTunnel && exitMode !== "walk") {
@@ -974,20 +1466,23 @@ function buildHeavyDropFoxyFallEdges(
   surfaceInfo: Map<string, { headroom: number; isTunnel: boolean }>,
   heavyTraps: TrapPlatformSpec[],
   foxyEnv: KinematicEnvelope,
+  runwayMap: RunwayMap,
 ): NavEdge[] {
   if (heavyTraps.length === 0) return [];
 
   const foxySurfaces = surfaces.filter((s) => {
     const info = surfaceInfo.get(s.id)!;
-    return !info.isTunnel && info.headroom >= FOXY_H && s.w >= 16;
+    return !info.isTunnel && info.headroom >= FOXY_H && s.w >= FOXY_W;
   });
 
   const edges: NavEdge[] = [];
   const seen = new Set<string>();
 
   for (const trap of heavyTraps) {
+    if (trap.w < FOXY_W) continue;
     const trapNode: NavNode = {
       kind: "stone",
+      id: trap.id,
       x: trap.x,
       topY: trap.y,
       w: trap.w,
@@ -998,7 +1493,7 @@ function buildHeavyDropFoxyFallEdges(
       w: Math.max(4, trap.w - 4),
       h: FOXY_H - 4,
     };
-    if (hitsStaticOrHazard(level, trapBodyProbe)) continue;
+    if (hitsStaticOrHazard(level, trapBodyProbe, "foxy")) continue;
 
     // 1. Approach surfaces from which Foxy can step or jump onto `trap`
     const approachSurfaces = foxySurfaces.filter(
@@ -1010,6 +1505,7 @@ function buildHeavyDropFoxyFallEdges(
           "foxy",
           foxyEnv,
           false,
+          runwayMap,
         ) !== null,
     );
     if (approachSurfaces.length === 0) continue;
@@ -1021,7 +1517,6 @@ function buildHeavyDropFoxyFallEdges(
       Math.max(trap.x, trap.x + trap.w - FOXY_W),
     );
     const dropStartY = trap.y - FOXY_H;
-    const solids = [...level.platforms, ...level.brassGates];
 
     for (const sb of foxySurfaces) {
       if (sb.topY <= trap.y + trap.h) continue;
@@ -1029,18 +1524,22 @@ function buildHeavyDropFoxyFallEdges(
 
       let landsOnLowerDeck = false;
       for (const vx of [0, 60, -60]) {
-        const res = simulateParabolicArc({
+        const res = simulateBodyTrajectory(level, {
           startX: dropStartX,
           startY: dropStartY,
           w: FOXY_W,
           h: FOXY_H,
           vx,
           vy: 0,
-          targetRect: { x: sb.x, y: sb.topY, w: sb.w, h: 16 },
-          solids,
-          hazards: level.hazards,
-          gravity: foxyEnv.gravity,
+          target: sb,
+          who: "foxy",
+          steerVx: vx,
+          airControl: ENGINE_PHYSICS.foxyAirControl,
+          ignoreDynamicId: trap.id,
+          ignoreRects: [trap],
+          treatGatesAsSolids: true,
           maxFrames: 180,
+          minLandingOverlap: 8,
         });
         if (res.reached) {
           landsOnLowerDeck = true;
@@ -1080,6 +1579,20 @@ export const DYNAMIC_KINETICS_PLUGIN: MechanicPlugin = {
       trapHeavy: bakeTrapGrateSprite(offscreen, true),
       trapFlip: bakeTrapGrateSprite(offscreen, false),
     };
+  },
+
+  getStaticSolids(level, _who) {
+    const props = getRawKineticsProps(level.pluginProps);
+    if (!props) return [];
+
+    const solids: Array<Rect & { id?: string }> = [];
+    for (const spec of props.fallingBlocks ?? []) {
+      solids.push({ id: spec.id, x: spec.x, y: spec.y, w: spec.w, h: spec.h });
+    }
+    for (const spec of props.trapPlatforms ?? []) {
+      solids.push({ id: spec.id, x: spec.x, y: spec.y, w: spec.w, h: spec.h });
+    }
+    return solids;
   },
 
   getSolids(state, who) {
@@ -1384,37 +1897,68 @@ export const DYNAMIC_KINETICS_PLUGIN: MechanicPlugin = {
       surfaceInfo.set(s.id, getSurfaceHeadroomInfo(level, s));
     }
 
-    const fallingStones: NavNode[] = (props.fallingBlocks ?? []).map((b) => ({
-      kind: "stone",
-      x: b.x,
-      topY: b.y,
-      w: b.w,
-    }));
-    const timedFlipStones: NavNode[] = (props.trapPlatforms ?? [])
-      .filter((t) => t.kind === "timed_flip")
-      .map((t) => ({
-        kind: "stone",
-        x: t.x,
-        topY: t.y,
-        w: t.w,
-      }));
-    const heavyTrapSpecs = (props.trapPlatforms ?? []).filter(
-      (t) => t.kind === "heavy_drop",
-    );
-    const heavyTrapStones: NavNode[] = heavyTrapSpecs.map((t) => ({
-      kind: "stone",
-      x: t.x,
-      topY: t.y,
-      w: t.w,
-      isHeavyTrap: true,
-    }));
+    const { fallingStones, timedFlipStones, heavyTrapSpecs, heavyTrapStones } =
+      collectKineticsStoneNodes(props);
+
+    const runwayCandidates: Array<RunwaySurfaceCandidate & { id: string }> = [
+      ...surfaces.map((s) => {
+        const info = surfaceInfo.get(s.id)!;
+        return {
+          id: s.id,
+          x: s.x,
+          w: s.w,
+          topY: s.topY,
+          isTunnel: info.isTunnel,
+          headroom: info.headroom,
+        };
+      }),
+      ...fallingStones.map((st) => ({
+        id: st.id!,
+        x: st.x,
+        w: st.w,
+        topY: st.topY,
+      })),
+      ...timedFlipStones.map((st) => ({
+        id: st.id!,
+        x: st.x,
+        w: st.w,
+        topY: st.topY,
+      })),
+      ...heavyTrapStones.map((st) => ({
+        id: st.id!,
+        x: st.x,
+        w: st.w,
+        topY: st.topY,
+      })),
+    ];
+
+    const foxyRunwayMap: RunwayMap = new Map();
+    const hamsyRunwayMap: RunwayMap = new Map();
+    for (const cand of runwayCandidates) {
+      foxyRunwayMap.set(
+        cand.id,
+        computeSurfaceRunwayBounds(cand, runwayCandidates, level, "foxy"),
+      );
+      hamsyRunwayMap.set(
+        cand.id,
+        computeSurfaceRunwayBounds(cand, runwayCandidates, level, "hamsy"),
+      );
+    }
 
     const edges: NavEdge[] = [];
 
     // 1. Falling blocks + timed_flip chains for BOTH Foxy (no tunnel_roof!) and Hamsy
     const sharedStones = [...fallingStones, ...timedFlipStones];
     edges.push(
-      ...buildRoleBridgeEdges(level, surfaces, surfaceInfo, sharedStones, "foxy", foxyEnv),
+      ...buildRoleBridgeEdges(
+        level,
+        surfaces,
+        surfaceInfo,
+        sharedStones,
+        "foxy",
+        foxyEnv,
+        foxyRunwayMap,
+      ),
     );
     edges.push(
       ...buildRoleBridgeEdges(
@@ -1424,6 +1968,7 @@ export const DYNAMIC_KINETICS_PLUGIN: MechanicPlugin = {
         [...sharedStones, ...heavyTrapStones],
         "hamsy",
         hamsyEnv,
+        hamsyRunwayMap,
       ),
     );
 
@@ -1435,6 +1980,7 @@ export const DYNAMIC_KINETICS_PLUGIN: MechanicPlugin = {
         surfaceInfo,
         heavyTrapSpecs,
         foxyEnv,
+        foxyRunwayMap,
       ),
     );
 
