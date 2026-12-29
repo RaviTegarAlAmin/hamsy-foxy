@@ -1,6 +1,7 @@
 import {
   FOXY_H,
   HAMSY_ROLL_H,
+  getMechanicPlugins,
   type LevelDef,
   type NavSurface,
   type Platform,
@@ -302,6 +303,64 @@ export function discretizeLevelSurfaces(level: LevelDef): NavSurface[] {
   for (const nut of level.fuelNuts) {
     const best = findBestSurfaceForPoint(surfaces, nut.x, nut.y, -8, PROP_ATTACH_MAX_DY);
     if (best) best.fuelNutIds.push(nut.id);
+  }
+
+  // Attach plugin mechanism keys (e.g. polarity relays & magnet blocks) to reachable surfaces
+  const pluginKeys = getMechanicPlugins().flatMap(
+    (plugin) => plugin.getMechanismKeys?.(level) ?? [],
+  );
+  if (pluginKeys.length > 0) {
+    const isLineBlocked = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      const minX = Math.min(x0, x1);
+      const maxX = Math.max(x0, x1);
+      const minY = Math.min(y0, y1);
+      const maxY = Math.max(y0, y1);
+      for (const p of level.platforms) {
+        // Horizontal wall strictly between x0 and x1 covering the y band
+        if (
+          p.x > minX + 2 &&
+          p.x + p.w < maxX - 2 &&
+          p.y < maxY &&
+          p.y + p.h > minY
+        ) {
+          return true;
+        }
+        // Horizontal floor/ceiling strictly between y0 and y1 covering the x band
+        if (
+          p.y > minY + 2 &&
+          p.y + p.h < maxY - 2 &&
+          p.x < maxX &&
+          p.x + p.w > minX
+        ) {
+          return true;
+        }
+      }
+      for (const g of level.brassGates) {
+        if (
+          g.x > minX + 2 &&
+          g.x + g.w < maxX - 2 &&
+          g.y < maxY &&
+          g.y + g.h > minY
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (const pk of pluginKeys) {
+      for (const s of surfaces) {
+        const cx = clamp(pk.x, s.x + 8, s.x + s.w - 8);
+        const heroCenterY = s.topY - (pk.role === "hamsy" ? 11 : 26);
+        const dx = Math.abs(cx - pk.x);
+        const dy = Math.abs(heroCenterY - pk.y);
+        if (dx > pk.rangeX - 20 || dy > pk.rangeY - 18) continue;
+        if (pk.y > s.topY + 14) continue;
+        if (isLineBlocked(cx, heroCenterY, pk.x, pk.y)) continue;
+        if (!s.pluginKeyIds) s.pluginKeyIds = [];
+        if (!s.pluginKeyIds.includes(pk.id)) s.pluginKeyIds.push(pk.id);
+      }
+    }
   }
 
   const eg = level.exitGate;

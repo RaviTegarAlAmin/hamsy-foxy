@@ -72,7 +72,9 @@ export type TraversalEdgeKind =
   | "shadow_dash"
   | "fox_toss"
   | "bird_rope"
-  | "acorn_jetpack";
+  | "acorn_jetpack"
+  | "magnet_glide"
+  | "steam_lift";
 
 export interface NavSurface {
   id: string;
@@ -88,6 +90,8 @@ export interface NavSurface {
   valveIds: string[];
   plateIds: string[];
   fuelNutIds: string[];
+  /** Optional plugin mechanism keys (polarity relays / magnet blocks) reachable from this surface */
+  pluginKeyIds?: string[];
   hasExitGate: boolean;
 }
 

@@ -79,6 +79,16 @@ export interface MechanicPcgContext {
   addGround: (x: number, w: number, y?: number) => void;
 }
 
+export interface PluginMechanismKey {
+  id: string;
+  x: number;
+  y: number;
+  role: "foxy" | "hamsy" | "both";
+  kind: "polarity_relay" | "magnet_block";
+  rangeX: number;
+  rangeY: number;
+}
+
 /**
  * Modular MechanicPlugin contract.
  * Any Act 2+ tool (Magnet-Collar, Repulsor, Bounce-Sap, etc.) implements this interface
@@ -94,6 +104,8 @@ export interface MechanicPlugin {
   getSolids?: (state: GameState, who?: CharacterId) => Rect[];
   /** Optional initial/static solid colliders contributed by this plugin from a LevelDef */
   getStaticSolids?: (level: LevelDef, who?: CharacterId) => Rect[];
+  /** Optional mechanism keys (e.g. polarity relays, docked magnet blocks) that can control gates/bridges/ropes */
+  getMechanismKeys?: (level: LevelDef) => PluginMechanismKey[];
   /** Optional hazard-hit hook; returning true consumes damage and suppresses default checkpoint respawn */
   onPlayerHazardHit?: (state: GameState, who: CharacterId, reason: string) => boolean;
   /** Optional world-space render pass inside renderer.ts */

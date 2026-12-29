@@ -1210,6 +1210,15 @@ export function validateLockAndKeyGraph(level: LevelDef): LockAndKeyReport {
           : "both";
     keyCoords.set(p.id, { x: p.x + p.w / 2, y: p.y + p.h, role });
   }
+  const pluginKeys = getMechanicPlugins().flatMap(
+    (plugin) => plugin.getMechanismKeys?.(level) ?? [],
+  );
+  for (const pk of pluginKeys) {
+    if (!validKeyIds.has(pk.id)) {
+      validKeyIds.add(pk.id);
+      keyCoords.set(pk.id, { x: pk.x, y: pk.y, role: pk.role });
+    }
+  }
 
   let coopDependencyEdges = 0;
 
@@ -1287,6 +1296,17 @@ export function validateLockAndKeyGraph(level: LevelDef): LockAndKeyReport {
       requires: ["start"],
       unlocks: [],
       zoneX: [n.x - 12, n.x + 12],
+    });
+  }
+
+  for (const pk of pluginKeys) {
+    nodes.push({
+      id: pk.id,
+      kind: "key_valve",
+      roleRequired: pk.role,
+      requires: ["start"],
+      unlocks: unlocksByKey.get(pk.id) ?? [],
+      zoneX: [pk.x - 24, pk.x + 24],
     });
   }
 

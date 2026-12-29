@@ -151,6 +151,39 @@ describe("Polarity Gearworks MechanicPlugin", () => {
     expect(state.hamsy.y).toBeLessThan(y0 - 30);
   });
 
+  it("supports Polarity Push-Pull (Hamsy + repels magnetBlock) and latching polarityRelays", () => {
+    const level = makeLevel(
+      {
+        magnetBlocks: [
+          { id: "mb-push", x: 240, y: 360, w: 40, h: 40, minX: 240, maxX: 340, minY: 360, maxY: 360, axis: "x", speed: 180, activatesId: "mb-push" },
+        ],
+        polarityRelays: [
+          { id: "rel-latch", x: 190, y: 360, w: 28, h: 28, polarity: "plus", targetId: "rel-latch", latch: true, kind: "pinwheel" },
+        ],
+      },
+      {
+        spawnHamsy: { x: 180, y: 400 - HAMSY_H },
+        brassGates: [
+          { id: "gate-dual", x: 460, y: 320, w: 20, h: 80, controlledBy: ["mb-push", "rel-latch"], requireAll: true },
+        ],
+      },
+    );
+    let state = createLevelStateFromDef(level);
+    const startX = getRt(state).magnetBlocks[0].x;
+    for (let i = 0; i < 60; i += 1) {
+      const pulse = i % 30 === 0 ? { ...emptyInput(), ability3: true } : emptyInput();
+      state = stepGame(state, emptyInput(), pulse, FIXED_DT);
+    }
+    const rt = getRt(state);
+    expect(rt.magnetBlocks[0].x).toBeGreaterThan(startX + 20);
+    expect(rt.relays[0].active).toBe(true);
+    // Latching relay stays active well past 2.5s holdSec
+    for (let i = 0; i < 200; i += 1) {
+      state = stepGame(state, emptyInput(), emptyInput(), FIXED_DT);
+    }
+    expect(getRt(state).relays[0].active).toBe(true);
+  });
+
   it("validates invalid specs and preserves 100% JSON-serializable SnapshotDelta state", () => {
     const badLevel = makeLevel({
       conveyors: [{ id: "c-bad", x: 100, y: 380, w: 20, h: 12, speed: 80, dir: 1 }],

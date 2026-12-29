@@ -29,6 +29,7 @@ import {
   getTimedFlipRemainingSolidSec,
   type DynamicNavNode,
   type KineticsRuntimeState,
+  type PolarityRuntimeState,
 } from "@hamsy/content";
 import {
   ENGINE_PHYSICS,
@@ -743,6 +744,12 @@ class ClosedLoopRunner {
     return raw as KineticsRuntimeState;
   }
 
+  private getPolarityRuntime(): PolarityRuntimeState | null {
+    const raw = this.state.pluginState?.polarity;
+    if (!raw || typeof raw !== "object") return null;
+    return raw as PolarityRuntimeState;
+  }
+
   private isNodeFallingBlock(node: NavTargetNode): boolean {
     return node.stoneKind === "falling";
   }
@@ -976,7 +983,12 @@ class ClosedLoopRunner {
     // 1. Foxy Clockwork Decoy: react only when a hero is actually inside (or
     // one step away from) a lethal cone / swoop-bird corridor so the 8.5s cooldown
     // is not burned on distant sentries.
-    if (!f.swingRopeId && f.dashTimer <= 0 && f.decoyCooldown <= 0) {
+    if (
+      this.state.activeTools.foxy.includes("decoy") &&
+      !f.swingRopeId &&
+      f.dashTimer <= 0 &&
+      f.decoyCooldown <= 0
+    ) {
       const fCx = f.x + f.w / 2;
       const decoyDropX = fCx - 8;
       const decoyDropY = f.y + f.h - 18;
@@ -1424,6 +1436,7 @@ class ClosedLoopRunner {
               : { left: true };
         if (
           partnerRole === "foxy" &&
+          this.state.activeTools.foxy.includes("decoy") &&
           this.state.foxy.onGround &&
           this.state.foxy.decoyCooldown <= 0 &&
           Math.abs(pCx - holdX) <= 10 &&
@@ -2799,6 +2812,43 @@ class ClosedLoopRunner {
     action: string,
     detail?: string,
   ): boolean {
+    if (role === "hamsy" && this.state.hamsy.onFoxyHead) {
+      const stepIn =
+        toSurf.x + toSurf.w * 0.5 >= this.state.hamsy.x + this.state.hamsy.w * 0.5
+          ? { right: true }
+          : { left: true };
+      for (let k = 0; k < 20 && this.state.hamsy.onFoxyHead; k += 1) {
+        this.tickWithIdle("hamsy", stepIn);
+      }
+      if (this.isHeroOnNode(this.state.hamsy, toSurf)) return true;
+    }
+
+    // If dropping down near an active lift Steam Piston, pause briefly until it rests
+    // so the jet doesn't bounce the hero back up mid-drop.
+    if (toSurf.topY > fromSurf.topY + 24) {
+      const rt = this.getPolarityRuntime();
+      if (rt?.steamPistons?.length) {
+        const dropEdgeX =
+          toSurf.x + toSurf.w * 0.5 >= fromSurf.x + fromSurf.w * 0.5
+            ? fromSurf.x + fromSurf.w
+            : fromSurf.x;
+        const nearPiston = rt.steamPistons.find(
+          (p) =>
+            p.mode !== "hazard" &&
+            p.y > fromSurf.topY &&
+            Math.abs(p.x + p.w * 0.5 - dropEdgeX) <= 95,
+        );
+        if (nearPiston) {
+          for (let w = 0; w < 110; w += 1) {
+            const curRt = this.getPolarityRuntime();
+            const ps = curRt?.pistonStates.find((s) => s.id === nearPiston.id);
+            if (ps && ps.phase === "rest" && ps.timer >= 0.35) break;
+            this.tickWithIdle(role, {});
+          }
+        }
+      }
+    }
+
     const fromNode: NavTargetNode = {
       ...fromSurf,
       isTunnel: this.tunnelSurfaceIds.has(fromSurf.id),
@@ -3195,14 +3245,19 @@ class ClosedLoopRunner {
     toSurf: NavSurface,
     detail?: string,
   ): boolean {
-    const midX = (fromSurf.x + fromSurf.w / 2 + toSurf.x + toSurf.w / 2) * 0.5;
+    const gapMidX =
+      fromSurf.x + fromSurf.w <= toSurf.x
+        ? (fromSurf.x + fromSurf.w + toSurf.x) * 0.5
+        : toSurf.x + toSurf.w <= fromSurf.x
+          ? (toSurf.x + toSurf.w + fromSurf.x) * 0.5
+          : (fromSurf.x + fromSurf.w / 2 + toSurf.x + toSurf.w / 2) * 0.5;
     let rope = detail
       ? this.state.birdRopes.find((r) => r.id === detail)
       : undefined;
     if (!rope) {
       let bestDist = Number.POSITIVE_INFINITY;
       for (const r of this.state.birdRopes) {
-        const d = Math.abs(r.x - midX);
+        const d = Math.abs(r.x - gapMidX);
         if (d < bestDist) {
           bestDist = d;
           rope = r;
@@ -3540,6 +3595,188 @@ class ClosedLoopRunner {
     return this.state.hamsy.jetpackFuel >= 0.8;
   }
 
+  private execActivatePolarityKey(
+    role: CharacterId,
+    surf: NavSurface,
+    keyId: string,
+  ): boolean {
+    const rt = this.getPolarityRuntime();
+    if (!rt) return false;
+    if (rt.activeTargetIds.includes(keyId)) return true;
+
+    const bodyW = role === "foxy" ? FOXY_W : HAMSY_W;
+    const relay = (rt.polarityRelays ?? []).find((r) => r.targetId === keyId);
+    if (relay) {
+      const rx = relay.x + relay.w * 0.5;
+      const ry = relay.y + relay.h * 0.5;
+      const standX = this.getSafeTargetX(surf, rx, bodyW);
+      this.walkOnSurface(role, standX, { tol: 12, maxFrames: 260, targetNode: surf });
+      for (let i = 0; i < 120; i += 1) {
+        const curRt = this.getPolarityRuntime();
+        if (curRt?.activeTargetIds.includes(keyId)) {
+          this.tickIdle(14);
+          return true;
+        }
+        const hero = this.getRoleHero(role);
+        const hcx = hero.x + hero.w * 0.5;
+        const hcy = hero.y + hero.h * 0.5;
+        const moveIn: Partial<PlayerInput> =
+          Math.abs(hcx - standX) > 10
+            ? hcx < standX
+              ? { right: true }
+              : { left: true }
+            : {};
+        const needJump = ry < hcy - 45 && hero.onGround && i % 16 === 0;
+        const fire = role === "foxy" ? true : i % 6 < 3;
+        this.tickWithIdle(role, { ...moveIn, jump: needJump, ability3: fire });
+      }
+      return Boolean(this.getPolarityRuntime()?.activeTargetIds.includes(keyId));
+    }
+
+    const block = rt.magnetBlocks.find((b) => b.activatesId === keyId);
+    if (block) {
+      const mid =
+        block.axis === "x"
+          ? (block.minX + block.maxX) * 0.5
+          : (block.minY + block.maxY) * 0.5;
+      const dockX =
+        block.axis === "x"
+          ? block.startX <= mid
+            ? block.maxX
+            : block.minX
+          : block.x;
+      const targetPullX =
+        block.axis === "x"
+          ? dockX + block.w * 0.5 + (dockX >= block.startX ? 18 : -18)
+          : block.x + block.w * 0.5;
+      const standX = this.getSafeTargetX(surf, targetPullX, bodyW);
+      this.walkOnSurface(role, standX, { tol: 14, maxFrames: 260, targetNode: surf });
+      for (let i = 0; i < 160; i += 1) {
+        const curRt = this.getPolarityRuntime();
+        if (curRt?.activeTargetIds.includes(keyId)) {
+          this.tickIdle(14);
+          return true;
+        }
+        this.tickWithIdle(role, { ability3: true });
+      }
+      return Boolean(this.getPolarityRuntime()?.activeTargetIds.includes(keyId));
+    }
+
+    return false;
+  }
+
+  private execSteamLift(
+    role: CharacterId,
+    fromSurf: NavSurface,
+    toSurf: NavSurface,
+  ): boolean {
+    const rt = this.getPolarityRuntime();
+    if (!rt) return false;
+    const piston = (rt.steamPistons ?? []).find(
+      (p) =>
+        p.mode !== "hazard" &&
+        p.x < fromSurf.x + fromSurf.w + 24 &&
+        p.x + p.w > fromSurf.x - 24 &&
+        fromSurf.topY >= p.y - 20 &&
+        fromSurf.topY <= p.y + 32,
+    );
+    if (!piston) return false;
+
+    const bodyW = role === "foxy" ? FOXY_W : HAMSY_W;
+    const pistonCx = clampVal(
+      piston.x + piston.w * 0.5,
+      fromSurf.x + bodyW * 0.5,
+      fromSurf.x + fromSurf.w - bodyW * 0.5,
+    );
+    this.walkOnSurface(role, pistonCx, {
+      tol: 8,
+      maxFrames: 240,
+      targetNode: fromSurf,
+    });
+
+    const dir: 1 | -1 =
+      toSurf.x + toSurf.w * 0.5 >= pistonCx ? 1 : -1;
+
+    for (let i = 0; i < 260; i += 1) {
+      if (this.stageCleared) return true;
+      const hero = this.getRoleHero(role);
+      const hcx = hero.x + hero.w * 0.5;
+      if (this.isHeroOnNode(hero, toSurf)) return true;
+      if (!hero.onGround && hero.y + hero.h <= toSurf.topY + 14) {
+        const landed = this.steerAirborneToNode(role, toSurf, dir, {
+          holdJumpFrames: 0,
+          maxFrames: 140,
+        });
+        if (landed) return true;
+        // If Hamsy landed on Foxy's head directly over toSurf, step off onto toSurf!
+        if (role === "hamsy" && this.state.hamsy.onFoxyHead) {
+          const stepDir =
+            this.state.hamsy.x + this.state.hamsy.w * 0.5 <
+            toSurf.x + toSurf.w * 0.5
+              ? { right: true }
+              : { left: true };
+          for (let k = 0; k < 24; k += 1) {
+            if (this.isHeroOnNode(this.state.hamsy, toSurf)) return true;
+            this.tickWithIdle("hamsy", stepDir);
+          }
+          if (this.isHeroOnNode(this.state.hamsy, toSurf)) return true;
+        }
+        continue;
+      }
+      const align =
+        Math.abs(hcx - pistonCx) > 6
+          ? hcx < pistonCx
+            ? { right: true }
+            : { left: true }
+          : {};
+      this.tickWithIdle(role, align);
+    }
+
+    return this.isHeroOnNode(this.getRoleHero(role), toSurf);
+  }
+
+  private execMagnetGlide(
+    fromSurf: NavSurface,
+    toSurf: NavSurface,
+  ): boolean {
+    const rt = this.getPolarityRuntime();
+    if (!rt) return false;
+    const dir: 1 | -1 =
+      toSurf.x + toSurf.w * 0.5 >= fromSurf.x + fromSurf.w * 0.5 ? 1 : -1;
+    const takeoffX =
+      dir === 1
+        ? clampVal(fromSurf.x + fromSurf.w - FOXY_W * 0.5 - 12, fromSurf.x + FOXY_W * 0.5, fromSurf.x + fromSurf.w - FOXY_W * 0.5)
+        : clampVal(fromSurf.x + FOXY_W * 0.5 + 12, fromSurf.x + FOXY_W * 0.5, fromSurf.x + fromSurf.w - FOXY_W * 0.5);
+    this.walkOnSurface("foxy", takeoffX, {
+      tol: 10,
+      maxFrames: 240,
+      targetNode: fromSurf,
+    });
+
+    const dirIn = dir > 0 ? { right: true } : { left: true };
+    // Jump off edge toward overhead Magnet Rail, then hold ability3 + dir to glide across
+    for (let i = 0; i < 16; i += 1) {
+      this.tickWithIdle("foxy", { ...dirIn, jump: i < 12, ability3: true });
+    }
+    for (let i = 0; i < 140; i += 1) {
+      if (this.stageCleared) return true;
+      const f = this.state.foxy;
+      if (this.isHeroOnNode(f, toSurf)) return true;
+      const overTarget =
+        f.x + f.w * 0.5 >= toSurf.x + 12 &&
+        f.x + f.w * 0.5 <= toSurf.x + toSurf.w - 12;
+      const holdMag = !overTarget || f.y + f.h > toSurf.topY + 6;
+      const steer = overTarget
+        ? {}
+        : f.x + f.w * 0.5 < toSurf.x + toSurf.w * 0.5
+          ? { right: true }
+          : { left: true };
+      const res = this.tickWithIdle("foxy", { ...steer, ability3: holdMag });
+      if (res.foxyRespawned) return false;
+    }
+    return this.isHeroOnNode(this.state.foxy, toSurf);
+  }
+
   private execReachExitGate(): boolean {
     const eg = this.state.exitGate;
     const targetX = eg.x + eg.w / 2;
@@ -3589,6 +3826,8 @@ class ClosedLoopRunner {
 
   private isMechanismSatisfiedLive(id: string | undefined): boolean {
     if (!id) return true;
+    const rt = this.getPolarityRuntime();
+    if (rt?.activeTargetIds.includes(id)) return true;
     const v = this.state.valves.find((x) => x.id === id);
     if (v) return v.activated;
     const p = this.state.plates.find((x) => x.id === id);
@@ -3712,6 +3951,11 @@ class ClosedLoopRunner {
     if (step.action === "activate_valve") {
       return step.detail ? this.execActivateValve(step.detail, fromSurf) : false;
     }
+    if (step.action === "activate_polarity_key") {
+      return step.detail
+        ? this.execActivatePolarityKey(role, fromSurf, step.detail)
+        : false;
+    }
     if (step.action === "collect_fuel_nut") {
       return step.detail ? this.execCollectFuelNut(step.detail, fromSurf) : false;
     }
@@ -3726,6 +3970,12 @@ class ClosedLoopRunner {
     }
     if (step.action === "jump" || step.action === "fall") {
       return this.execJumpOrFall(role, fromSurf, toSurf, step.action, step.detail);
+    }
+    if (step.action === "steam_lift") {
+      return this.execSteamLift(role, fromSurf, toSurf);
+    }
+    if (step.action === "magnet_glide") {
+      return this.execMagnetGlide(fromSurf, toSurf);
     }
     if (step.action === "shadow_dash") {
       return this.execShadowDash(fromSurf, toSurf, step.detail);

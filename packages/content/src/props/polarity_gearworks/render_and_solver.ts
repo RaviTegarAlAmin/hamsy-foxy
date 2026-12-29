@@ -8,6 +8,7 @@ import {
   type NavEdge,
   type NavSurface,
   type OffscreenCanvasLike,
+  type PluginMechanismKey,
 } from "@hamsy/engine";
 import { ensurePolarityRuntime, getRawPolarityProps } from "./simulation.js";
 
@@ -137,6 +138,34 @@ export function renderPolarityGearworks(
   }
   for (const b of rt.magnetBlocks) {
     ctx.save();
+    // Draw slide track and dock socket so puzzle causality is visually self-evident
+    const trackMinX = Math.min(b.minX, b.maxX);
+    const trackMaxX = Math.max(b.minX, b.maxX) + b.w;
+    const trackMinY = Math.min(b.minY, b.maxY);
+    const trackMaxY = Math.max(b.minY, b.maxY) + b.h;
+    ctx.strokeStyle = "rgba(224, 135, 66, 0.35)";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    if (b.axis === "x") {
+      const cy = b.y + b.h * 0.5;
+      ctx.moveTo(trackMinX, cy);
+      ctx.lineTo(trackMaxX, cy);
+    } else {
+      const cx = b.x + b.w * 0.5;
+      ctx.moveTo(cx, trackMinY);
+      ctx.lineTo(cx, trackMaxY);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const mid = b.axis === "x" ? (b.minX + b.maxX) * 0.5 : (b.minY + b.maxY) * 0.5;
+    const dockX = b.axis === "x" ? (b.startX <= mid ? b.maxX : b.minX) : b.x;
+    const dockY = b.axis === "y" ? (b.startY <= mid ? b.maxY : b.minY) : b.y;
+    ctx.strokeStyle = b.atTarget ? "#46e0ff" : "rgba(227, 178, 84, 0.65)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(dockX + 2, dockY + 2, b.w - 4, b.h - 4);
+
     strokeBox(ctx, b.x, b.y, b.w, b.h, "#3c4652", b.atTarget ? "#46e0ff" : "#e3b254");
     ctx.fillStyle = "#c87538";
     ctx.fillRect(b.x + 2, b.y + b.h * 0.3, b.w - 4, b.h * 0.4);
@@ -214,6 +243,48 @@ export function validatePolarityGearworks(level: LevelDef): { errors: string[]; 
   return { errors, warnings };
 }
 
+export function getPolarityMechanismKeys(level: LevelDef): PluginMechanismKey[] {
+  const props = getRawPolarityProps(level.pluginProps);
+  if (!props) return [];
+  const keys: PluginMechanismKey[] = [];
+  const seen = new Set<string>();
+
+  for (const r of props.polarityRelays ?? []) {
+    if (!r.targetId || seen.has(r.targetId)) continue;
+    seen.add(r.targetId);
+    keys.push({
+      id: r.targetId,
+      x: r.x + r.w * 0.5,
+      y: r.y + r.h * 0.5,
+      role: r.polarity === "minus" ? "foxy" : "hamsy",
+      kind: "polarity_relay",
+      rangeX: 105,
+      rangeY: 115,
+    });
+  }
+
+  for (const b of props.magnetBlocks ?? []) {
+    if (!b.activatesId || seen.has(b.activatesId)) continue;
+    seen.add(b.activatesId);
+    const mid = b.axis === "x" ? (b.minX + b.maxX) * 0.5 : (b.minY + b.maxY) * 0.5;
+    const dockX = b.axis === "x" ? (b.x <= mid ? b.maxX : b.minX) : b.x;
+    const dockY = b.axis === "y" ? (b.y <= mid ? b.maxY : b.minY) : b.y;
+    const travelX = Math.abs(dockX - b.x);
+    const travelY = Math.abs(dockY - b.y);
+    keys.push({
+      id: b.activatesId,
+      x: (b.x + dockX) * 0.5 + b.w * 0.5,
+      y: (b.y + dockY) * 0.5 + b.h * 0.5,
+      role: "foxy",
+      kind: "magnet_block",
+      rangeX: Math.max(68, 195 - travelX * 0.5),
+      rangeY: Math.max(68, 175 - travelY * 0.5),
+    });
+  }
+
+  return keys;
+}
+
 export function buildPolaritySolverEdges(
   level: LevelDef,
   surfaces: NavSurface[],
@@ -225,32 +296,110 @@ export function buildPolaritySolverEdges(
   const edges: NavEdge[] = [];
   const seen = new Set<string>();
   const pushEdge = (edge: NavEdge): void => {
-    const key = `${edge.role}:${edge.fromId}->${edge.toId}:${edge.kind}`;
+    const key = `${edge.role}:${edge.fromId}->${edge.toId}:${edge.kind}:${edge.requiresMechanismId ?? ""}`;
     if (!seen.has(key)) {
       seen.add(key);
       edges.push(edge);
     }
   };
+
+  // 1. Steam-Pistons (lift mode): vertical boost edges
   for (const p of props.steamPistons ?? []) {
     if (p.mode === "hazard") continue;
+    const pCx = p.x + p.w * 0.5;
     for (const role of ["foxy", "hamsy"] as const) {
       const minW = role === "foxy" ? FOXY_W : HAMSY_W;
-      const fromSurfs = surfaces.filter((s) => s.w >= minW && s.x < p.x + p.w + 48 && s.x + s.w > p.x - 48 && s.topY >= p.y - 24 && s.topY <= p.y + 40);
-      const toSurfs = surfaces.filter((s) => s.w >= minW && s.x < p.x + p.w + 90 && s.x + s.w > p.x - 90 && s.topY >= p.y - p.jetHeight - 70 && s.topY < p.y - 12);
+      const fromSurfs = surfaces.filter(
+        (s) =>
+          s.w >= minW &&
+          s.x < p.x + p.w + 20 &&
+          s.x + s.w > p.x - 20 &&
+          s.topY >= p.y - 20 &&
+          s.topY <= p.y + 32,
+      );
+      const toSurfs = surfaces.filter((s) => {
+        if (s.w < 80) return false;
+        const dxToSurf =
+          pCx < s.x ? s.x - pCx : pCx > s.x + s.w ? pCx - (s.x + s.w) : 0;
+        return (
+          dxToSurf <= 82 &&
+          s.topY >= p.y - p.jetHeight + 4 &&
+          s.topY < p.y - 55
+        );
+      });
       for (const a of fromSurfs) {
         for (const b of toSurfs) {
-          if (a.id !== b.id && b.topY < a.topY - 12) pushEdge({ fromId: a.id, toId: b.id, role, kind: "jump", cost: 2.0 });
+          if (a.id !== b.id && b.topY < a.topY - 55) {
+            pushEdge({ fromId: a.id, toId: b.id, role, kind: "steam_lift", cost: 2.0 });
+          }
         }
       }
     }
   }
+
+  // 2. Magnet-Rails: Foxy "-" aerial glide across wide chasms underneath rail
+  for (const r of props.magnetRails ?? []) {
+    const railBottom = r.y + r.h;
+    const leftSurfs = surfaces.filter(
+      (s) =>
+        s.w >= FOXY_W &&
+        s.x + s.w >= r.x - 64 &&
+        s.x + s.w <= r.x + 80 &&
+        s.topY >= railBottom + 44 &&
+        s.topY <= railBottom + 185,
+    );
+    const rightSurfs = surfaces.filter(
+      (s) =>
+        s.w >= FOXY_W &&
+        s.x >= r.x + r.w - 80 &&
+        s.x <= r.x + r.w + 64 &&
+        s.topY >= railBottom + 44 &&
+        s.topY <= railBottom + 210,
+    );
+    for (const a of leftSurfs) {
+      for (const b of rightSurfs) {
+        if (a.id === b.id) continue;
+        const gap = b.x - (a.x + a.w);
+        if (gap >= 90 && gap <= r.w + 80) {
+          if (b.topY >= a.topY - 70 && b.topY <= a.topY + 120) {
+            pushEdge({ fromId: a.id, toId: b.id, role: "foxy", kind: "magnet_glide", cost: 2.1 });
+          }
+          if (a.topY >= b.topY - 70 && a.topY <= b.topY + 120) {
+            pushEdge({ fromId: b.id, toId: a.id, role: "foxy", kind: "magnet_glide", cost: 2.1 });
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Conveyors: solid moving walkways (high-speed opposing belts require reversal switch!)
   for (const c of props.conveyors ?? []) {
+    const opposesRight = c.dir === -1 && c.speed >= 210;
+    const opposesLeft = c.dir === 1 && c.speed >= 210;
+    const revKey = c.reversedBy && c.reversedBy.length > 0 ? c.reversedBy[0] : undefined;
     for (const role of ["foxy", "hamsy"] as const) {
       const minW = role === "foxy" ? FOXY_W : HAMSY_W;
-      const touching = surfaces.filter((s) => s.w >= minW && s.x <= c.x + c.w + 64 && s.x + s.w >= c.x - 64 && Math.abs(s.topY - c.y) <= 56);
+      const touching = surfaces.filter(
+        (s) =>
+          s.w >= minW &&
+          s.x <= c.x + c.w + 48 &&
+          s.x + s.w >= c.x - 48 &&
+          Math.abs(s.topY - c.y) <= 28,
+      );
       for (const a of touching) {
         for (const b of touching) {
-          if (a.id !== b.id) pushEdge({ fromId: a.id, toId: b.id, role, kind: "walk", cost: 1.4 });
+          if (a.id === b.id) continue;
+          const goingRight = b.x + b.w * 0.5 > a.x + a.w * 0.5;
+          const blockedByBelt = goingRight ? opposesRight : opposesLeft;
+          if (blockedByBelt && !revKey) continue;
+          pushEdge({
+            fromId: a.id,
+            toId: b.id,
+            role,
+            kind: "walk",
+            requiresMechanismId: blockedByBelt ? revKey : undefined,
+            cost: 1.4,
+          });
         }
       }
     }

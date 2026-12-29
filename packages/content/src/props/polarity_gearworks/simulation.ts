@@ -94,8 +94,8 @@ export function ensurePolarityRuntime(state: GameState): PolarityRuntimeState | 
 function isBlockAtTarget(b: MagnetBlockRuntime): boolean {
   const [cur, min, max, start] = b.axis === "x" ? [b.x, b.minX, b.maxX, b.startX] : [b.y, b.minY, b.maxY, b.startY];
   const mid = (min + max) * 0.5;
-  if (Math.abs(start - mid) < 1) return Math.abs(cur - min) <= 6 || Math.abs(cur - max) <= 6;
-  return Math.abs(cur - (start <= mid ? max : min)) <= 6;
+  if (Math.abs(start - mid) < 1) return Math.abs(cur - min) <= 10 || Math.abs(cur - max) <= 10;
+  return Math.abs(cur - (start <= mid ? max : min)) <= 10;
 }
 
 function carryStandingHeroes(state: GameState, rect: Rect, dx: number, dy: number): void {
@@ -116,7 +116,10 @@ export function stepPolarityGearworks(ctx: MechanicPluginStepContext): void {
   const fx = f.x + f.w * 0.5;
   const fy = f.y + f.h * 0.5;
 
+  const relaySpecById = new Map((runtime.polarityRelays ?? []).map((r) => [r.id, r]));
   for (const rt of runtime.relays) {
+    const spec = relaySpecById.get(rt.id);
+    if (spec?.latch && rt.active) continue;
     if (rt.timer > 0) {
       rt.timer = Math.max(0, rt.timer - dt);
       rt.active = rt.timer > 0;
@@ -168,9 +171,30 @@ export function stepPolarityGearworks(ctx: MechanicPluginStepContext): void {
     ctx.emitParticles(h.x + h.w * 0.5, h.y + h.h * 0.5, 10, "#46e0ff", 110, -40);
   }
 
-  // 3. Polarity Relay energizing & target sync
+  // 2b. Polarity Push-Pull: Hamsy "+" Repulsor repels nearby magnetBlocks away along their axis
   const hx = h.x + h.w * 0.5;
   const hy = h.y + h.h * 0.5;
+  if (runtime.hamsyRepulsorTimer > 0) {
+    for (const b of runtime.magnetBlocks) {
+      const bx = b.x + b.w * 0.5;
+      const by = b.y + b.h * 0.5;
+      if (Math.hypot(hx - bx, hy - by) > 210) continue;
+      const prevRect: Rect = { x: b.x, y: b.y, w: b.w, h: b.h };
+      if (b.axis === "x" && isStandingOnTop(h, prevRect)) continue;
+      const step = b.speed * 1.15 * dt;
+      if (b.axis === "x") {
+        const pushDir = bx >= hx ? 1 : -1;
+        b.x = clamp(b.x + pushDir * step, b.minX, b.maxX);
+        carryStandingHeroes(state, prevRect, b.x - prevRect.x, 0);
+      } else {
+        const pushDir = by >= hy ? 1 : -1;
+        b.y = clamp(b.y + pushDir * step, b.minY, b.maxY);
+        carryStandingHeroes(state, prevRect, 0, b.y - prevRect.y);
+      }
+    }
+  }
+
+  // 3. Polarity Relay energizing & target sync
   const activeTargets = new Set<string>();
   const relayRtById = new Map(runtime.relays.map((r) => [r.id, r]));
   for (const spec of runtime.polarityRelays ?? []) {
@@ -179,10 +203,10 @@ export function stepPolarityGearworks(ctx: MechanicPluginStepContext): void {
     const rx = spec.x + spec.w * 0.5;
     const ry = spec.y + spec.h * 0.5;
     if (spec.polarity === "minus" && runtime.foxyMagnetActive && Math.hypot(fx - rx, fy - ry) <= 110) {
-      rt.timer = spec.holdSec ?? 2.5;
+      rt.timer = spec.latch ? 9999 : (spec.holdSec ?? 2.5);
       rt.active = true;
-    } else if (spec.polarity === "plus" && runtime.hamsyRepulsorTimer > 0 && Math.hypot(hx - rx, hy - ry) <= 100) {
-      rt.timer = spec.holdSec ?? 2.5;
+    } else if (spec.polarity === "plus" && runtime.hamsyRepulsorTimer > 0 && Math.hypot(hx - rx, hy - ry) <= 105) {
+      rt.timer = spec.latch ? 9999 : (spec.holdSec ?? 2.5);
       rt.active = true;
     }
     if (rt.active && spec.targetId) activeTargets.add(spec.targetId);
@@ -192,6 +216,11 @@ export function stepPolarityGearworks(ctx: MechanicPluginStepContext): void {
     if (b.atTarget && b.activatesId) activeTargets.add(b.activatesId);
   }
   runtime.activeTargetIds = [...activeTargets];
+  const isActivatedId = (id: string): boolean =>
+    activeTargets.has(id) ||
+    state.valves.some((v) => v.id === id && v.activated) ||
+    state.plates.some((p) => p.id === id && p.pressed);
+
   const stepAlpha = Math.min(1, dt * 7);
   for (const b of state.gearBridges) {
     if (b.controlledBy.some((id) => activeTargets.has(id))) {
@@ -200,17 +229,23 @@ export function stepPolarityGearworks(ctx: MechanicPluginStepContext): void {
     }
   }
   for (const g of state.brassGates) {
-    if (g.controlledBy.some((id) => activeTargets.has(id))) {
+    const polarityTouched = g.controlledBy.some((id) => activeTargets.has(id));
+    if (!polarityTouched) continue;
+    const shouldOpen = g.requireAll
+      ? g.controlledBy.every(isActivatedId)
+      : g.controlledBy.some(isActivatedId);
+    if (shouldOpen) {
       g.open = true;
       g.openProgress = Math.min(1, g.openProgress + Math.max(dt * 8, (1 - g.openProgress) * stepAlpha * 2));
     }
   }
+  for (const r of state.birdRopes) {
+    if (r.unlockedBy?.some((id) => activeTargets.has(id))) {
+      r.unlocked = true;
+    }
+  }
 
   // 4. Conveyors
-  const isActivatedId = (id: string): boolean =>
-    activeTargets.has(id) ||
-    state.valves.some((v) => v.id === id && v.activated) ||
-    state.plates.some((p) => p.id === id && p.pressed);
   for (const c of runtime.conveyors ?? []) {
     const dir: 1 | -1 = (c.reversedBy ?? []).some(isActivatedId) ? (c.dir === 1 ? -1 : 1) : c.dir;
     runtime.conveyorDirs[c.id] = dir;

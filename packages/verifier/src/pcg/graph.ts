@@ -216,6 +216,7 @@ export function findSpawnSurfaceIndex(
 export function createMechanismEvaluator(
   level: LevelDef,
   surfaces: NavSurface[],
+  extraKeyIds: string[] = [],
 ): {
   computeActiveKeys: (fIdx: number, hIdx: number, vMask: number) => Set<string>;
   isConditionSatisfied: (id: string | undefined, activeKeys: Set<string>) => boolean;
@@ -224,6 +225,7 @@ export function createMechanismEvaluator(
   const bridgeById = new Map(level.gearBridges.map((b) => [b.id, b]));
   const gateById = new Map(level.brassGates.map((g) => [g.id, g]));
   const ropeById = new Map(level.birdRopes.map((r) => [r.id, r]));
+  const latchKeyIds = [...level.valves.map((v) => v.id), ...extraKeyIds];
 
   const computeActiveKeys = (
     fIdx: number,
@@ -231,9 +233,9 @@ export function createMechanismEvaluator(
     vMask: number,
   ): Set<string> => {
     const keys = new Set<string>();
-    for (let i = 0; i < level.valves.length; i += 1) {
+    for (let i = 0; i < latchKeyIds.length; i += 1) {
       if ((vMask & (1 << i)) !== 0) {
-        keys.add(level.valves[i].id);
+        keys.add(latchKeyIds[i]);
       }
     }
     for (const pId of surfaces[fIdx].plateIds) {

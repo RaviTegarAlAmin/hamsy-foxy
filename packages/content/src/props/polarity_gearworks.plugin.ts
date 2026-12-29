@@ -8,6 +8,7 @@ import {
 } from "./polarity_gearworks/simulation.js";
 import {
   buildPolaritySolverEdges,
+  getPolarityMechanismKeys,
   renderPolarityGearworks,
   validatePolarityGearworks,
 } from "./polarity_gearworks/render_and_solver.js";
@@ -21,6 +22,7 @@ export {
   renderPolarityGearworks,
   validatePolarityGearworks,
   buildPolaritySolverEdges,
+  getPolarityMechanismKeys,
 };
 
 export const POLARITY_GEARWORKS_PLUGIN: MechanicPlugin = {
@@ -28,6 +30,7 @@ export const POLARITY_GEARWORKS_PLUGIN: MechanicPlugin = {
   step: stepPolarityGearworks,
   getSolids: getPolaritySolids,
   getStaticSolids: getPolarityStaticSolids,
+  getMechanismKeys: getPolarityMechanismKeys,
   render: renderPolarityGearworks,
   validate: validatePolarityGearworks,
   buildSolverEdges: buildPolaritySolverEdges,

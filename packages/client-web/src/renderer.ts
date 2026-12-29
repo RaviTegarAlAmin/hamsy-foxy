@@ -49,6 +49,7 @@ export function renderGame(
   ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
 
   drawPlatformsAndBridges(ctx, state, atlas, t);
+  drawConduitLines(ctx, state, t);
   drawMechanismsAndProps(ctx, state, atlas, t);
   for (const plugin of getMechanicPlugins()) {
     if (plugin.render) {
@@ -269,6 +270,236 @@ function drawPlatformsAndBridges(
       ctx.strokeStyle = "#26181c";
       ctx.strokeRect(g.x, g.y, g.w, remH);
     }
+  }
+}
+
+interface ConduitSource {
+  x: number;
+  y: number;
+  active: boolean;
+  color: string;
+}
+
+/**
+ * Renders subtle, readable orthogonal conduit wiring connecting valves, pressure plates,
+ * polarity relays, and magnet counterweights to the brassGates, gearBridges, birdRopes,
+ * and reversible conveyors they control — glowing brightly when energized.
+ */
+function drawConduitLines(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  t: number,
+): void {
+  const sources = new Map<string, ConduitSource>();
+  for (const v of state.valves) {
+    sources.set(v.id, {
+      x: v.x,
+      y: v.kind === "valve" ? v.y - 24 : v.y - 14,
+      active: v.activated,
+      color: v.activated ? "#52e3a8" : "#e3a64b",
+    });
+  }
+  for (const p of state.plates) {
+    sources.set(p.id, {
+      x: p.x + p.w * 0.5,
+      y: p.y + p.h * 0.5,
+      active: p.pressed,
+      color: p.weightRule === "foxy" ? "#3cc7b2" : "#e3a64b",
+    });
+  }
+
+  const polarityRaw = state.pluginState?.polarity as
+    | {
+        polarityRelays?: Array<{
+          id: string;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          polarity: "plus" | "minus";
+          targetId: string;
+        }>;
+        relays?: Array<{ id: string; active: boolean }>;
+        magnetBlocks?: Array<{
+          id: string;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          minX: number;
+          maxX: number;
+          minY: number;
+          maxY: number;
+          startX: number;
+          startY: number;
+          axis: "x" | "y";
+          activatesId?: string;
+          atTarget: boolean;
+        }>;
+        conveyors?: Array<{
+          id: string;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          reversedBy?: string[];
+        }>;
+      }
+    | undefined;
+
+  if (polarityRaw) {
+    const relayActiveById = new Map(
+      (polarityRaw.relays ?? []).map((r) => [r.id, r.active]),
+    );
+    for (const r of polarityRaw.polarityRelays ?? []) {
+      const src: ConduitSource = {
+        x: r.x + r.w * 0.5,
+        y: r.y + r.h * 0.5,
+        active: relayActiveById.get(r.id) ?? false,
+        color: r.polarity === "plus" ? "#46e0ff" : "#e08742",
+      };
+      sources.set(r.id, src);
+      if (r.targetId) sources.set(r.targetId, src);
+    }
+    for (const b of polarityRaw.magnetBlocks ?? []) {
+      if (!b.activatesId) continue;
+      const mid =
+        b.axis === "x" ? (b.minX + b.maxX) * 0.5 : (b.minY + b.maxY) * 0.5;
+      const dockX = b.axis === "x" ? (b.startX <= mid ? b.maxX : b.minX) : b.x;
+      const dockY = b.axis === "y" ? (b.startY <= mid ? b.maxY : b.minY) : b.y;
+      sources.set(b.activatesId, {
+        x: dockX + b.w * 0.5,
+        y: dockY + b.h * 0.5,
+        active: b.atTarget,
+        color: "#e08742",
+      });
+    }
+  }
+
+  const drawTrace = (
+    src: ConduitSource,
+    tx: number,
+    ty: number,
+    laneOffset: number,
+  ): void => {
+    const elbowY = Math.min(src.y, ty) - 14 - laneOffset * 7;
+    const pts: Array<[number, number]> = [
+      [src.x, src.y],
+      [src.x, elbowY],
+      [tx, elbowY],
+      [tx, ty],
+    ];
+
+    ctx.save();
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    // Dark recessed copper-pipe casing
+    ctx.strokeStyle = src.active
+      ? "rgba(24, 18, 22, 0.72)"
+      : "rgba(24, 18, 22, 0.42)";
+    ctx.lineWidth = src.active ? 5 : 4;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+
+    // Inner colored signal conduit
+    ctx.strokeStyle = src.color;
+    ctx.globalAlpha = src.active ? 0.92 : 0.34;
+    ctx.lineWidth = src.active ? 2.4 : 1.6;
+    if (!src.active) ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Junction rivets at orthogonal bends
+    ctx.fillStyle = src.color;
+    for (const [jx, jy] of [pts[1], pts[2]]) {
+      ctx.beginPath();
+      ctx.arc(jx, jy, src.active ? 3 : 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Traveling energy pulse along active conduits
+    if (src.active) {
+      let totalLen = 0;
+      const segLens: number[] = [];
+      for (let i = 0; i + 1 < pts.length; i += 1) {
+        const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+        segLens.push(d);
+        totalLen += d;
+      }
+      if (totalLen > 12) {
+        let rem = ((t * 140) % totalLen);
+        for (let i = 0; i < segLens.length; i += 1) {
+          if (rem <= segLens[i] && segLens[i] > 0) {
+            const frac = rem / segLens[i];
+            const px = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * frac;
+            const py = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * frac;
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = "#fff6cf";
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+          }
+          rem -= segLens[i];
+        }
+      }
+    }
+
+    ctx.restore();
+  };
+
+  for (const g of state.brassGates) {
+    const gx = g.x + g.w * 0.5;
+    const gy = g.y + 8;
+    g.controlledBy.forEach((ctrlId, idx) => {
+      const src = sources.get(ctrlId);
+      if (src) drawTrace(src, gx, gy, idx);
+    });
+    // Multi-lock indicator pips on dual-key (requireAll) hub gates
+    if (g.requireAll && g.controlledBy.length > 1) {
+      const startX = gx - ((g.controlledBy.length - 1) * 10) * 0.5;
+      g.controlledBy.forEach((ctrlId, idx) => {
+        const src = sources.get(ctrlId);
+        ctx.save();
+        ctx.fillStyle = src?.active ? src.color : "#2d262b";
+        ctx.strokeStyle = src?.color ?? "#d99e32";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(startX + idx * 10, g.y - 6, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+  }
+
+  for (const b of state.gearBridges) {
+    const bx = b.x + b.w * 0.5;
+    const by = b.y + b.h * 0.5;
+    b.controlledBy.forEach((ctrlId, idx) => {
+      const src = sources.get(ctrlId);
+      if (src) drawTrace(src, bx, by, idx);
+    });
+  }
+
+  for (const r of state.birdRopes) {
+    (r.unlockedBy ?? []).forEach((ctrlId, idx) => {
+      const src = sources.get(ctrlId);
+      if (src) drawTrace(src, r.x, r.y, idx);
+    });
+  }
+
+  for (const c of polarityRaw?.conveyors ?? []) {
+    (c.reversedBy ?? []).forEach((ctrlId, idx) => {
+      const src = sources.get(ctrlId);
+      if (src) drawTrace(src, c.x + c.w * 0.5, c.y + c.h * 0.5, idx);
+    });
   }
 }
 

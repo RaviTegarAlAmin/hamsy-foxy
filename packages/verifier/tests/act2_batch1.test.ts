@@ -49,6 +49,32 @@ describe("Act 2 Batch 1 (2-1, 2-2, 2-3) Verification", () => {
 
       const jitter = playtestWithHumanJitter(level, [0, 0.7, 1.4], 200);
       expect(jitter.ok, `${level.id} jitter: ${JSON.stringify(jitter.runs)}`).toBe(true);
+
+      // Explicit tool loadout (no decoy collision on magnet-equipped stages without sentries)
+      expect(level.tools?.foxy).toEqual(["dash", "toss", "wire", "magnet"]);
+      expect(level.tools?.hamsy).toEqual(["roll", "wrench", "repulsor", "jetpack"]);
+      if (level.id !== "act2-1") {
+        expect(level.hints, `${level.id} must have no spoiler walkthrough hints`).toEqual([]);
+      }
+
+      // Load-bearing ablation proof: stripping ANY present polarity_gearworks category MUST break solvability
+      const pol = level.pluginProps?.polarity as Record<string, unknown[] | undefined> | undefined;
+      expect(pol).toBeDefined();
+      for (const propKey of ["conveyors", "steamPistons", "magnetBlocks", "magnetRails", "polarityRelays"] as const) {
+        if (!pol?.[propKey] || pol[propKey]!.length === 0) continue;
+        const ablated = {
+          ...level,
+          pluginProps: {
+            ...level.pluginProps,
+            polarity: { ...pol, [propKey]: [] },
+          },
+        };
+        const ablatedSolver = solveCoopLevel(ablated);
+        expect(
+          ablatedSolver.solvable,
+          `${level.id} remained solvable after ablating polarity.${propKey}!`,
+        ).toBe(false);
+      }
     });
   }
 });

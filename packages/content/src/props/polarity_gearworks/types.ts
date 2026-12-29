@@ -69,6 +69,8 @@ export interface PolarityRelaySpec {
   polarity: "plus" | "minus";
   targetId: string;
   holdSec?: number;
+  /** When true, once triggered the relay stays permanently latched */
+  latch?: boolean;
   kind?: "pinwheel" | "conduit_relay";
 }
 

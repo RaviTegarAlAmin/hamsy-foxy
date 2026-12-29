@@ -3,8 +3,10 @@ import {
   FOXY_W,
   HAMSY_H,
   HAMSY_W,
+  getMechanicPlugins,
   type LevelDef,
   type NavEdge,
+  type PluginMechanismKey,
   type SolverReport,
   type SolverStepTrace,
 } from "@hamsy/engine";
@@ -53,9 +55,21 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
   for (let i = 0; i < level.valves.length; i += 1) {
     valveIndexById.set(level.valves[i].id, i);
   }
+  const pluginKeys: PluginMechanismKey[] = getMechanicPlugins().flatMap(
+    (plugin) => plugin.getMechanismKeys?.(level) ?? [],
+  );
+  const pluginKeyById = new Map<string, { bit: number; key: PluginMechanismKey }>();
+  const extraKeyIds: string[] = [];
+  for (const pk of pluginKeys) {
+    if (valveIndexById.has(pk.id) || pluginKeyById.has(pk.id)) continue;
+    const bit = level.valves.length + extraKeyIds.length;
+    extraKeyIds.push(pk.id);
+    pluginKeyById.set(pk.id, { bit, key: pk });
+  }
   const { computeActiveKeys, isConditionSatisfied } = createMechanismEvaluator(
     level,
     surfaces,
+    extraKeyIds,
   );
 
   const exitBlockingGates = level.brassGates.filter((g) =>
@@ -92,8 +106,8 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
   if (hamsyStartIdx < 0) {
     errors.push("Could not locate walkable spawn surface beneath Hamsy");
   }
-  if (level.valves.length > 30) {
-    errors.push("Level exceeds solver bitmask limit of 30 valves");
+  if (level.valves.length + extraKeyIds.length > 30) {
+    errors.push("Level exceeds solver bitmask limit of 30 keys");
   }
 
   if (errors.length > 0) {
@@ -197,6 +211,52 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
             fromSurface: hSurf.id,
             toSurface: hSurf.id,
             detail: vId,
+          },
+        );
+      }
+    }
+
+    // 1b. Foxy or Hamsy activates reachable plugin mechanism keys (polarity relays / magnet blocks)
+    for (const pkId of fSurf.pluginKeyIds ?? []) {
+      const entry = pluginKeyById.get(pkId);
+      if (!entry) continue;
+      if (entry.key.role !== "foxy" && entry.key.role !== "both") continue;
+      if ((cur.vMask & (1 << entry.bit)) === 0) {
+        tryRelax(
+          cur.key,
+          cur.cost + 0.7,
+          cur.fIdx,
+          cur.hIdx,
+          cur.vMask | (1 << entry.bit),
+          cur.fuel,
+          {
+            role: "foxy",
+            action: "activate_polarity_key",
+            fromSurface: fSurf.id,
+            toSurface: fSurf.id,
+            detail: pkId,
+          },
+        );
+      }
+    }
+    for (const pkId of hSurf.pluginKeyIds ?? []) {
+      const entry = pluginKeyById.get(pkId);
+      if (!entry) continue;
+      if (entry.key.role !== "hamsy" && entry.key.role !== "both") continue;
+      if ((cur.vMask & (1 << entry.bit)) === 0) {
+        tryRelax(
+          cur.key,
+          cur.cost + 0.7,
+          cur.fIdx,
+          cur.hIdx,
+          cur.vMask | (1 << entry.bit),
+          cur.fuel,
+          {
+            role: "hamsy",
+            action: "activate_polarity_key",
+            fromSurface: hSurf.id,
+            toSurface: hSurf.id,
+            detail: pkId,
           },
         );
       }
