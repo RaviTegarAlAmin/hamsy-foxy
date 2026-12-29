@@ -2,6 +2,15 @@
 
 > Hard-capped rolling index (`<= 80` lines / `~1,500` tokens). Read this first in fresh sessions, then read domain files in `design/notes/*.md` on demand (zero need to replay old transcripts).
 
+## Active Milestone Handoff (`2026-12-30` — `mechanics-and-act2-overhaul` COMPLETE)
+- **Worktree**: `D:\Agentic Workspace\.worktrees\hamsy-foxy\mechanics-and-act2-overhaul` (`agent/mechanics-and-act2-overhaul`, spec `.agentic/state/specs/mechanics-and-act2-overhaul.md`). Ready for owner playtest & merge into `main`.
+- **Agentic Routing (`.agentic.json`)**: OMP DeepSeek (`orvix-coding/deepseek-v4.1-flash`, **max 3 parallel** in visible Orca TUI tabs), **Gemini Neon (High)** as `puzzle-maker`, **Claude Opus (High)** *(fallback: Gemini Neon Medium)* strictly for final/critical review.
+- **Completed Tasks (`19/19` suites, `133/133` tests PASS, `tsc`/`vite build`/`wrangler --dry-run` PASS)**:
+  - `T010` (`be059a5`): Hamsy roll/unroll wall-clip fix, head-carry swept collision, substepped AABB.
+  - `T011` + `T012` + `T014` (`4a6f04f`): `LevelDef.tools` loadouts, Decoy `3.8s`/`8.5s` + HUD bar, Crow `1.1s` blink telegraph, curved Bézier wire, consecutive Jetpack/Wire chaining, Adversarial Hurdle Fuzzer V4 (`13/13` PASS), Comic-Panel Cutscene prototype (`cutscene.ts`), and `act1-6` `vb-descent-2` choke fix.
+  - `T013` (committed on branch): Gemini Neon (High) redesigned Act 2 `2-1`–`2-6` with non-linear branching hubs (`D -> E & J` -> `A -> B -> F -> G`), per-category polarity ablation tests, consecutive Jetpack/Wire chaining, zero spoiler hints on `2-2`–`2-6`, and visual copper-pipe conduit lines in `renderer.ts`.
+- **Next**: Owner playtest & merge `agent/mechanics-and-act2-overhaul` -> `main`, then remove worktree and pick next milestone (Act 2 Boss *Foundry Colossus*, Act 3 *Botanical Conservatory*).
+
 ## Architecture & Cost-Guard Decisions
 - **Runtime**: Unified TypeScript on Node 24 (`node:sqlite` built-in; Windows PowerShell 5.1 — always use `npm.cmd`/`npx.cmd` and `; if ($LASTEXITCODE -eq 0) { ... }`).
 - **Verification Gate**: `npm.cmd run verify` runs `tsc -b && tsc --noEmit`, `vitest run`, `vite build`, and `wrangler deploy --dry-run`, followed by `npm.cmd run handoff:check` & `npm.cmd run cost:trace`.
@@ -34,5 +43,5 @@
 
 ## Key Files & Domain Notes Index
 - **Plans**: `design/playtester_v3_fairness_and_act2_plan.md`, `design/playtester_v2_boss_v2_and_act2_plan.md`, `design/monorepo_and_realtime_plan.md`
-- **Domain Rolling Notes (`design/notes/`)**: `design/notes/physics_and_solver.md`, `design/notes/boss_and_combat.md`, `design/notes/architecture_and_multiplayer.md`
+- **Domain Rolling Notes (`design/notes/`)**: `design/notes/physics_and_solver.md`, `design/notes/boss_and_combat.md`, `design/notes/architecture_and_multiplayer.md`, `design/notes/2026-12-30-handoff.md`
 - **Ops & Packages**: `.agents/hooks/context-guard.mjs`, `scripts/{cost-trace,handoff-check}.mjs`, `packages/{protocol,engine,content,verifier,client-web,server-edge}`
