@@ -142,6 +142,7 @@ describe("Act 2-7 Boss: Dynamo Leviathan", () => {
 
     const cfg = level.pluginProps?.boss as BossStagePropConfig;
     const bp = getBossBlueprint(cfg.bossId) ?? DYNAMO_LEVIATHAN_BLUEPRINT;
+    let firstClip: string | null = null;
     for (let tick = 0; tick < 2400; tick += 1) {
       const rt = ensureBossRuntime(state);
       if (!rt || rt.behavior === "defeated") break;
@@ -165,15 +166,20 @@ describe("Act 2-7 Boss: Dynamo Leviathan", () => {
         for (const h of heroes) {
           const top = projectWorldToScreen(h.x, h.y, cam);
           const bot = projectWorldToScreen(h.x, h.y + h.h, cam);
-          if (top.y < 88) clipCounts[mode].hud += 1;
+          if (top.y < 88) {
+            clipCounts[mode].hud += 1;
+            if (!firstClip) {
+              firstClip = `tick=${tick} phase=${rt.phase} mode=${mode} hero=${h === state.foxy ? "foxy" : "hamsy"} x=${h.x.toFixed(1)} y=${h.y.toFixed(1)} vy=${h.vy.toFixed(1)} rope=${state.foxy.swingRopeId} topY=${top.y.toFixed(1)} hamsyY=${state.hamsy.y.toFixed(1)} zoom=${cam.zoom.toFixed(2)}`;
+            }
+          }
           if (bot.y > 500) clipCounts[mode].bot += 1;
         }
       }
     }
 
     for (const mode of modes) {
-      expect(clipCounts[mode].hud).toBe(0);
-      expect(clipCounts[mode].bot).toBe(0);
+      expect(clipCounts[mode].hud, `${mode} hud clips (${firstClip}): ${JSON.stringify(clipCounts)}`).toBe(0);
+      expect(clipCounts[mode].bot, `${mode} bot clips (${firstClip}): ${JSON.stringify(clipCounts)}`).toBe(0);
     }
   });
 });

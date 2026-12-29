@@ -81,9 +81,9 @@ const ACT1_STAGE_6_KINETICS: KineticsPluginProps = {
     {
       id: "vb-descent-2",
       kind: "hazard",
-      x: 3705,
-      baseY: 1110,
-      amp: 42,
+      x: 3615,
+      baseY: 1098,
+      amp: 24,
       freq: 2.1,
       phase: 1.2,
     },

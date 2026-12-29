@@ -20,7 +20,9 @@ export const BIRD_ROPE_CONFIG = {
   minGrabRadius: 46,
   /** Upward hop boost on Jump release */
   releaseJumpLift: 145,
-  regrabCooldownSec: 0.3,
+  regrabCooldownSec: 0.16,
+  /** Brief tether-snap visual timer after newly tying onto a bird */
+  castSnapSec: 0.22,
 } as const;
 
 export function getRopeTip(
@@ -99,6 +101,7 @@ export function tryGrabBirdRope(
 
   foxy.swingRopeId = rope.id;
   foxy.swingRadius = grabR;
+  foxy.swingCastTimer = BIRD_ROPE_CONFIG.castSnapSec;
   foxy.dashTimer = 0;
   foxy.onGround = false;
   foxy.hasAirDashed = false;
@@ -141,6 +144,7 @@ export function stepBirdRopes(
   onEmitParticles: (x: number, y: number, count: number, color: string) => void,
 ): boolean {
   foxy.swingCooldown = Math.max(0, foxy.swingCooldown - dt);
+  foxy.swingCastTimer = Math.max(0, (foxy.swingCastTimer ?? 0) - dt);
 
   let foxySwinging = false;
 

@@ -198,14 +198,19 @@ export function computeCameraView(
     let camX = clamp(midX - safeCenterX / zoom, 0, Math.max(0, worldW - visibleW));
     let camY = clampCamY(midY - safeCenterY / zoom, worldH, zoom, heroMinY);
 
-    // Ensure neither hero clips Top HUD or bottom edge when span fits in safe box
-    if ((heroMaxY - heroMinY) * zoom <= SAFE_BOX_H) {
-      const minCamYForBottom = heroMaxY - (VIEW_H - BOTTOM_SAFE_PX) / zoom;
-      const maxCamYForTop = heroMinY - TOP_HUD_SAFE_PX / zoom;
-      if (minCamYForBottom <= maxCamYForTop) {
-        const worldMaxCamY = Math.max(0, worldH - visibleH);
-        const allowedMinCamY = Math.min(0, maxCamYForTop);
-        camY = clamp(camY, Math.max(allowedMinCamY, minCamYForBottom), Math.min(worldMaxCamY, maxCamYForTop));
+    // Ensure neither hero clips Top HUD or bottom edge whenever their vertical span fits
+    const minCamYForBottom = heroMaxY - (VIEW_H - BOTTOM_SAFE_PX) / zoom;
+    const maxCamYForTop = heroMinY - TOP_HUD_SAFE_PX / zoom;
+    const worldMaxCamY = Math.max(0, worldH - visibleH);
+    if (minCamYForBottom <= maxCamYForTop) {
+      const allowedMinCamY = Math.min(0, maxCamYForTop);
+      camY = clamp(camY, Math.max(allowedMinCamY, minCamYForBottom), Math.min(worldMaxCamY, maxCamYForTop));
+    } else {
+      const hardBot = heroMaxY - 500 / zoom;
+      const hardTop = heroMinY - 88 / zoom;
+      if (hardBot <= hardTop) {
+        const allowedMinCamY = Math.min(0, hardTop);
+        camY = clamp(camY, Math.max(allowedMinCamY, hardBot), Math.min(worldMaxCamY, hardTop));
       }
     }
 

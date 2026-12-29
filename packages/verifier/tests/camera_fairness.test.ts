@@ -164,7 +164,17 @@ describe("Playtester V3 — Temporal Fairness Judge & Camera Visibility Gate", (
       () => {
         const level = resolveStageLevel(stageId);
         const jitter = playtestWithHumanJitter(level, [0, 0.7, 1.4], 200);
-        expect(jitter.ok).toBe(true);
+        expect(
+          jitter.ok,
+          `${stageId} jitter failed: ${JSON.stringify(
+            jitter.runs.map((r) => ({
+              offsetSec: r.offsetSec,
+              cleared: r.cleared,
+              frames: r.frames,
+              tail: r.notes.slice(-4),
+            })),
+          )}`,
+        ).toBe(true);
         for (const run of jitter.runs) {
           expect(run.cleared).toBe(true);
         }

@@ -5,7 +5,7 @@ import type { FuelAcornNut, HamsyState, PlayerInput, Rect } from "../types.js";
  * moment-specific Fuel Acorn Nuts & Acorn Nut-Jetpack burst!
  */
 export const FUEL_NUT_CONFIG = {
-  pickupHalfSize: 12,
+  pickupHalfSize: 16,
   /** Seconds before a consumed nut pedestal regrows AFTER Hamsy lands empty */
   regrowDelaySec: 2.6,
   /** Upward thrust acceleration (px/s^2) while burning fuel */
@@ -83,6 +83,7 @@ export function stepFuelAcornNuts(
       if (hamsy.jetpackFuel < 0.95 && overlaps(hamsy, nr)) {
         nut.available = false;
         nut.regrowTimer = FUEL_NUT_CONFIG.regrowDelaySec;
+        // Mid-air consecutive Nut-Jetpack chaining: clean full refill on pickup.
         hamsy.jetpackFuel = 1;
         hamsy.acornChargesHeld = 1;
         onConsumed(nut);

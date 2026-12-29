@@ -1,4 +1,9 @@
-import { type CharacterId, type PlayerInput, emptyInput } from "@hamsy/engine";
+import {
+  type CharacterId,
+  type PlayerInput,
+  type ToolLoadout,
+  emptyInput,
+} from "@hamsy/engine";
 
 export type TouchAction =
   | "left"
@@ -8,21 +13,43 @@ export type TouchAction =
   | "ability2"
   | "ability3";
 
-const ROLE_LABELS: Record<
-  CharacterId,
-  { ability1: string; ability2: string; ability3: string | null }
-> = {
-  foxy: {
-    ability1: "DASH",
-    ability2: "TOSS / ROPE",
-    ability3: "DECOY",
-  },
-  hamsy: {
-    ability1: "ROLL",
-    ability2: "WRENCH / JET",
-    ability3: "REPULSOR +",
-  },
+const DEFAULT_TOOLS: ToolLoadout = {
+  foxy: ["dash", "toss", "wire", "decoy"],
+  hamsy: ["roll", "wrench", "jetpack", "repulsor"],
 };
+
+export interface TouchRoleLabels {
+  ability1: string | null;
+  ability2: string | null;
+  ability3: string | null;
+}
+
+export function getTouchLabels(
+  role: CharacterId,
+  tools: ToolLoadout,
+): TouchRoleLabels {
+  if (role === "foxy") {
+    const ability2: string[] = [];
+    if (tools.foxy.includes("toss")) ability2.push("TOSS");
+    if (tools.foxy.includes("wire")) ability2.push("ROPE");
+    const ability3: string[] = [];
+    if (tools.foxy.includes("decoy")) ability3.push("DECOY");
+    if (tools.foxy.includes("magnet")) ability3.push("MAGNET");
+    return {
+      ability1: tools.foxy.includes("dash") ? "DASH" : null,
+      ability2: ability2.length > 0 ? ability2.join(" / ") : null,
+      ability3: ability3.length > 0 ? ability3.join(" / ") : null,
+    };
+  }
+  const ability2: string[] = [];
+  if (tools.hamsy.includes("wrench")) ability2.push("WRENCH");
+  if (tools.hamsy.includes("jetpack")) ability2.push("JET");
+  return {
+    ability1: tools.hamsy.includes("roll") ? "ROLL" : null,
+    ability2: ability2.length > 0 ? ability2.join(" / ") : null,
+    ability3: tools.hamsy.includes("repulsor") ? "REPULSOR +" : null,
+  };
+}
 
 export function mergePlayerInput(a: PlayerInput, b: PlayerInput): PlayerInput {
   return {
@@ -56,6 +83,10 @@ export class TouchGamepad {
   private readonly onReset: () => void;
   private localRole: CharacterId = "foxy";
   private lockedRole: CharacterId | null = null;
+  private activeTools: ToolLoadout = {
+    foxy: [...DEFAULT_TOOLS.foxy],
+    hamsy: [...DEFAULT_TOOLS.hamsy],
+  };
   private readonly cleanups: Array<() => void> = [];
 
   constructor(root: HTMLElement, onReset: () => void) {
@@ -73,6 +104,15 @@ export class TouchGamepad {
   setOnlineRole(role: CharacterId | null): void {
     this.lockedRole = role;
     this.clearAll();
+    this.syncLabels();
+  }
+
+  /** Updates button labels and visibility from the current level's resolved active tools. */
+  setActiveTools(tools: ToolLoadout): void {
+    this.activeTools = {
+      foxy: [...tools.foxy],
+      hamsy: [...tools.hamsy],
+    };
     this.syncLabels();
   }
 
@@ -273,23 +313,25 @@ export class TouchGamepad {
 
   private syncLabels(): void {
     const role = this.activeRole;
-    const labels = ROLE_LABELS[role];
+    const labels = getTouchLabels(role, this.activeTools);
     this.root.dataset.role = role;
 
     const btn1 = this.root.querySelector<HTMLButtonElement>('[data-touch-action="ability1"]');
     const btn2 = this.root.querySelector<HTMLButtonElement>('[data-touch-action="ability2"]');
     const btn3 = this.root.querySelector<HTMLButtonElement>('[data-touch-action="ability3"]');
 
-    if (btn1) btn1.textContent = labels.ability1;
-    if (btn2) btn2.textContent = labels.ability2;
-    if (btn3) {
-      if (labels.ability3) {
-        btn3.textContent = labels.ability3;
-        btn3.style.display = "";
+    const applyLabel = (btn: HTMLButtonElement | null, text: string | null): void => {
+      if (!btn) return;
+      if (text) {
+        btn.textContent = text;
+        btn.style.display = "";
       } else {
-        btn3.style.display = "none";
+        btn.style.display = "none";
       }
-    }
+    };
+    applyLabel(btn1, labels.ability1);
+    applyLabel(btn2, labels.ability2);
+    applyLabel(btn3, labels.ability3);
 
     if (this.roleToggleBtn) {
       if (this.lockedRole) {

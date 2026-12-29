@@ -439,7 +439,6 @@ export function playtestStage3(): PlaytestResult {
   bot.walkTo("foxy", 210, { maxFrames: 140 });
   bot.tick(2, { ability3: true }); // Clockwork Decoy!
   bot.walkTo("foxy", 460, { maxFrames: 240 });
-  bot.tick(2, { ability3: true }); // Refresh Decoy closer to Crow #1!
 
   // Hamsy crosses Gear Bridge, drops into tunnel mouth (x=700), rolls left for Fuel Nut #1, climbs out!
   bot.walkTo("hamsy", 704, { maxFrames: 360 });
@@ -452,38 +451,62 @@ export function playtestStage3(): PlaytestResult {
   bot.jumpOnto("hamsy", 734, 466);
   bot.jumpOnto("hamsy", 764, 432);
 
-  // Refresh Foxy's Decoy if needed & Hamsy launches from open sky chute (x=764) up onto Timber Scaffold (x=835)!
-  bot.tick(2, { ability3: true });
+  // Hamsy launches from open sky chute (x=764) up onto Timber Scaffold (x=835)!
   bot.hamsyJetpackOnto(835, 294);
   bot.hamsyActivate("lever-3-belfry1");
   bot.notes.push("Block A cleared (Fuel Nut #1 + Decoy + Jetpack Lever)");
 
-  // Refresh Foxy's Decoy so Crow #1 stays distracted while Hamsy rolls safely across Span 2 Bridge to Block B!
-  bot.tick(2, { ability3: true });
+  // Hamsy rolls safely across Span 2 Bridge to Block B (rolling avoids Crow #1 while Decoy is on cooldown).
   bot.walkTo("hamsy", 1140, { roll: true, maxFrames: 320 });
   bot.walkTo("foxy", 672, { maxFrames: 240 });
   bot.jumpOnto("foxy", 772, 432);
-  // Foxy drops Clockwork Decoy [F] right beneath Crow #2 Balcony (x=1110), then steps back to x=1005 to tie onto Bird Anchor!
-  bot.walkTo("foxy", 1110, { maxFrames: 320 });
+  // Foxy walks to x=1110 while Hamsy rolls up to (but not through) the closed Brass Nut Cage gate at x=1320.
+  // Running them together preserves the Decoy timing relative to Crow #1's patrol.
+  for (let i = 0; i < 260; i += 1) {
+    const fCx = bot.state.foxy.x + bot.state.foxy.w / 2;
+    const hCx = bot.state.hamsy.x + bot.state.hamsy.w / 2;
+    const fDone = Math.abs(fCx - 1110) <= 10;
+    const hDone = Math.abs(hCx - 1300) <= 10;
+    if (fDone && hDone) break;
+    bot.tick(
+      1,
+      fDone ? {} : fCx < 1110 ? { right: true } : { left: true },
+      hDone
+        ? {}
+        : { ...(hCx < 1300 ? { right: true } : { left: true }), ability1: true },
+    );
+  }
+  // Foxy drops Clockwork Decoy [F] under Crow #2 Balcony (x=1110), then steps back to x=1005 to tie onto Bird Anchor!
   bot.tick(2, { ability3: true });
   bot.walkTo("foxy", 1005, { maxFrames: 120 });
 
-  // Block B: Foxy ties rope to Bird Anchor -> pumps 2 swings onto Balcony -> refreshes Decoy -> holds P1 Cage Plate!
+  // Block B: Foxy ties rope to Bird Anchor -> pumps 2 swings onto Balcony -> holds P1 Cage Plate!
   bot.foxySwingBirdAcross("rope-3-crow2", 1200, 278, 2);
-  bot.tick(2, { ability3: true }); // Refresh Decoy on balcony!
   bot.walkTo("foxy", 1288); // holds P1 Cage Plate -> opens Brass Nut Cage!
-  bot.tick(24);
 
   // Hamsy grabs released Fuel Nut #2, steps clear, Nut-Jetpacks up to Vault Terrace, vents & runs Finale Wheel!
   bot.walkTo("hamsy", 1372, { maxFrames: 220 });
   if (bot.state.hamsy.jetpackFuel < 0.9) {
     throw new Error("Hamsy did not pick up caged Fuel Acorn Nut #2!");
   }
+  // Decoy only lasts 3.8s and is on an 8.5s cooldown: Foxy drops to the safe
+  // lower deck while Hamsy finishes the Finale, so Crow #2 cannot respawn him.
+  bot.walkTo("foxy", 1120, { maxFrames: 180 });
+  for (let i = 0; i < 60 && !bot.state.foxy.onGround; i += 1) bot.tick(1);
   bot.walkTo("hamsy", 1452);
   bot.hamsyJetpackOnto(1524, 294);
   bot.walkTo("hamsy", 1666, { roll: true, maxFrames: 240 });
   bot.hamsyActivate("lever-3-vault");
   bot.notes.push("Block B cleared (Bird Swing + Cage Nut #2 + Finale Wheel)");
+
+  // Wait out the 8.5s Decoy cooldown, drop a fresh Decoy below Crow #2, re-swing onto the Balcony, then cross the extended Finale Bridge.
+  for (let i = 0; i < 420 && bot.state.foxy.decoyCooldown > 0; i += 1) {
+    bot.tick(1);
+  }
+  bot.walkTo("foxy", 1110, { maxFrames: 160 });
+  bot.tick(2, { ability3: true });
+  bot.walkTo("foxy", 1005, { maxFrames: 120 });
+  bot.foxySwingBirdAcross("rope-3-crow2", 1200, 278, 2);
 
   // Foxy walks straight off Crow #2 Balcony across the flush Finale Bridge (ZERO head-bonk!), hops 70px Vault Vent, enters 2P Exit!
   bot.walkTo("foxy", 1524, { maxFrames: 240 });
@@ -950,24 +973,63 @@ class ClosedLoopRunner {
     const h = this.state.hamsy;
     const kinetics = this.getKineticsRuntime();
 
-    // 1. Foxy Clockwork Decoy for Crow Sentries (< 420px) & Vertical Swoop Birds (<= 235px)
-    if (
-      f.onGround &&
-      !f.swingRopeId &&
-      f.dashTimer <= 0 &&
-      f.decoyCooldown <= 0
-    ) {
+    // 1. Foxy Clockwork Decoy: react only when a hero is actually inside (or
+    // one step away from) a lethal cone / swoop-bird corridor so the 8.5s cooldown
+    // is not burned on distant sentries.
+    if (!f.swingRopeId && f.dashTimer <= 0 && f.decoyCooldown <= 0) {
       const fCx = f.x + f.w / 2;
-      const fCy = f.y + f.h / 2;
       const decoyDropX = fCx - 8;
       const decoyDropY = f.y + f.h - 18;
+      const margin = 26;
+      const overlapsExpanded = (
+        hero: { x: number; y: number; w: number; h: number },
+        r: { x: number; y: number; w: number; h: number },
+      ): boolean =>
+        hero.x - margin < r.x + r.w &&
+        hero.x + hero.w + margin > r.x &&
+        hero.y - margin < r.y + r.h &&
+        hero.y + hero.h + margin > r.y;
 
+      const step = this.planSteps[this.currentStepIdx];
+      const preparingBirdRope = step?.action === "bird_rope";
       let needDecoy = false;
       for (const s of this.state.sentries) {
         if (
-          Math.hypot(fCx - s.x, fCy - s.y) < 420 &&
-          s.distractedTimer < 0.7 &&
-          !this.isSentryCovering(s)
+          s.distractedTimer >= 0.7 ||
+          (s.wakeBlinkTimer ?? 0) >= 0.25 ||
+          this.isSentryCovering(s)
+        )
+          continue;
+        const nearDrop = Math.hypot(decoyDropX - s.x, decoyDropY - s.y) <= 430;
+        if (!nearDrop) continue;
+        // Predict one step of patrol motion, including a min/max bounce, so a
+        // sentry that turns this frame cannot catch Foxy from behind.
+        let nextX = s.x + s.dir * s.speed * FIXED_DT;
+        let nextDir = s.dir;
+        if (nextX <= s.minX) {
+          nextX = s.minX;
+          nextDir = 1;
+        } else if (nextX >= s.maxX) {
+          nextX = s.maxX;
+          nextDir = -1;
+        }
+        const coneAhead = { ...s, x: nextX, dir: nextDir };
+        const fExpanded = {
+          x: f.x - margin,
+          y: f.y - margin,
+          w: f.w + margin * 2,
+          h: f.h + margin * 2,
+        };
+        const hExpanded = {
+          x: h.x - margin,
+          y: h.y - margin,
+          w: h.w + margin * 2,
+          h: h.h + margin * 2,
+        };
+        if (
+          (preparingBirdRope && f.onGround) ||
+          rectTouchesCrowCone(fExpanded, coneAhead) ||
+          rectTouchesCrowCone(hExpanded, coneAhead)
         ) {
           needDecoy = true;
           break;
@@ -977,10 +1039,12 @@ class ClosedLoopRunner {
       if (!needDecoy && kinetics) {
         for (const spec of kinetics.verticalBirds ?? []) {
           if (spec.kind !== "hazard") continue;
-          const rt = kinetics.birdStates.find((b) => b.id === spec.id);
+          const rt = (kinetics.birdStates ?? []).find((b) => b.id === spec.id);
           if ((rt?.distractedTimer ?? 0) >= 0.7) continue;
           const birdY = rt?.y ?? spec.baseY;
-          if (Math.hypot(decoyDropX - spec.x, decoyDropY - birdY) <= 235) {
+          if (Math.hypot(decoyDropX - spec.x, decoyDropY - birdY) > 235) continue;
+          const birdBox = { x: spec.x - 90, y: birdY - 90, w: 180, h: 180 };
+          if (overlapsExpanded(f, birdBox) || overlapsExpanded(h, birdBox)) {
             needDecoy = true;
             break;
           }
@@ -1112,7 +1176,7 @@ class ClosedLoopRunner {
         h: hero.h,
       };
       for (const s of this.state.sentries) {
-        if (s.distractedTimer > 0) continue;
+        if (s.distractedTimer > 0 || (s.wakeBlinkTimer ?? 0) > 0) continue;
         if (rectTouchesCrowCone(probe, s) && !rectTouchesCrowCone(hero, s)) {
           input.left = false;
           input.right = false;

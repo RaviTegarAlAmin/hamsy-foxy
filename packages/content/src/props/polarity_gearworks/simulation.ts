@@ -126,7 +126,9 @@ export function stepPolarityGearworks(ctx: MechanicPluginStepContext): void {
   runtime.hamsyRepulsorCooldown = Math.max(0, runtime.hamsyRepulsorCooldown - dt);
 
   // 1. Foxy Copper Magnet-Collar ("-", foxyIn.ability3)
-  runtime.foxyMagnetActive = Boolean(foxyIn.ability3);
+  runtime.foxyMagnetActive = Boolean(
+    state.activeTools?.foxy?.includes("magnet") && foxyIn.ability3,
+  );
   if (runtime.foxyMagnetActive) {
     const underRail = (runtime.magnetRails ?? []).some(
       (r) => f.x + f.w > r.x && f.x < r.x + r.w && f.y + f.h >= r.y && f.y - (r.y + r.h) <= 180,
@@ -153,7 +155,11 @@ export function stepPolarityGearworks(ctx: MechanicPluginStepContext): void {
   }
 
   // 2. Hamsy Brass Repulsor Nozzle ("+", hamsyIn.ability3)
-  if (hamsyIn.ability3 && runtime.hamsyRepulsorCooldown <= 0) {
+  if (
+    hamsyIn.ability3 &&
+    state.activeTools?.hamsy?.includes("repulsor") &&
+    runtime.hamsyRepulsorCooldown <= 0
+  ) {
     runtime.hamsyRepulsorTimer = 0.28;
     runtime.hamsyRepulsorCooldown = 0.45;
     h.vy = Math.min(h.vy, -240);

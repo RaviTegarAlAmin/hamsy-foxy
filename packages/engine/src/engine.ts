@@ -18,7 +18,11 @@ export {
   stepCameraView,
 } from "./engine/camera.js";
 export { emitParticles, enqueueBanter } from "./engine/effects.js";
-export { stepFoxy } from "./engine/foxy.js";
+export {
+  DECOY_COOLDOWN_SEC,
+  DECOY_DURATION_SEC,
+  stepFoxy,
+} from "./engine/foxy.js";
 export { stepHamsy } from "./engine/hamsy.js";
 export {
   getActiveSolids,
@@ -31,6 +35,7 @@ export {
   createLevelStateByStageId,
   createLevelStateFromDef,
   handlePlayerHazardHit,
+  resolveActiveTools,
   respawnAtCheckpoint,
 } from "./engine/state.js";
 export { stepGame } from "./engine/step.js";

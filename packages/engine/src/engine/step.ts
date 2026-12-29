@@ -45,6 +45,8 @@ function stepCheckpoints(state: GameState): void {
   }
 }
 
+const CROW_WAKE_BLINK_SEC = 1.1;
+
 function stepSentries(state: GameState, dt: number): void {
   const { foxy: f, hamsy: h } = state;
   for (const s of state.sentries) {
@@ -56,7 +58,18 @@ function stepSentries(state: GameState, dt: number): void {
       }
     }
     if (s.distractedTimer > 0) {
-      s.distractedTimer = Math.max(0, s.distractedTimer - dt);
+      const prevDistracted = s.distractedTimer;
+      s.distractedTimer = Math.max(0, prevDistracted - dt);
+      s.wakeBlinkTimer = 0;
+      if (prevDistracted > 0 && s.distractedTimer === 0) {
+        // Decoy just wore off: telegraph re-arm before the cone turns lethal again.
+        s.wakeBlinkTimer = CROW_WAKE_BLINK_SEC;
+      }
+      continue;
+    }
+    if ((s.wakeBlinkTimer ?? 0) > 0) {
+      s.wakeBlinkTimer = Math.max(0, (s.wakeBlinkTimer ?? 0) - dt);
+      continue;
     } else {
       s.x += s.dir * s.speed * dt;
       if (s.x <= s.minX) {

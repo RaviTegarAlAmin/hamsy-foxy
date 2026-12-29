@@ -147,6 +147,17 @@ describe("Act 1-7 Boss: Automaton Corvus Mk. I", () => {
     runtime.x = 640;
     runtime.y = bp.hoverY;
 
+    // Step 0 (Tab to Hamsy, pure PlayerInput): grab Nut-l and stage near the central shaft
+    // before swapping to Foxy so the 3.8s Decoy window easily covers the Jetpack ascent + clamp turn.
+    for (let i = 0; i < 240 && (state.hamsy.jetpackFuel < 0.9 || Math.abs(state.hamsy.x + state.hamsy.w / 2 - 720) > 24); i += 1) {
+      const h = state.hamsy;
+      const hIn =
+        h.jetpackFuel < 0.9
+          ? moveTowardInput(h.x, h.y, h.w, h.h, h.onGround, 340, 646, 8, state, true)
+          : moveTowardInput(h.x, h.y, h.w, h.h, h.onGround, 720, h.y + h.h, 8, state, true);
+      state = stepGame(state, emptyInput(), { ...emptyInput(), ...hIn }, FIXED_DT);
+    }
+
     // Step 1 (Tab to Foxy, pure PlayerInput): run to plate-condenser-ground (x=540..592, y=652), drop Decoy [F]
     for (let i = 0; i < 240 && !state.decoy; i += 1) {
       const f = state.foxy;

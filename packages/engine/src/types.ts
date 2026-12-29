@@ -22,6 +22,19 @@ export const HERO_KINEMATICS = {
 
 export type StageKind = "standard" | "boss" | "miniboss";
 
+export type FoxyToolId = "dash" | "toss" | "wire" | "decoy" | "magnet";
+export type HamsyToolId = "roll" | "wrench" | "jetpack" | "repulsor";
+
+export interface ToolLoadout {
+  foxy: FoxyToolId[];
+  hamsy: HamsyToolId[];
+}
+
+export interface ActiveTools {
+  foxy: FoxyToolId[];
+  hamsy: HamsyToolId[];
+}
+
 export interface BanterQueueItem {
   speaker: "foxy" | "hamsy" | "corvus";
   text: string;
@@ -80,6 +93,8 @@ export interface FoxyState extends Rect {
   swingRopeId: string | null;
   swingRadius: number;
   swingCooldown: number;
+  /** Brief visual tether-snap timer after newly tying onto a bird anchor */
+  swingCastTimer: number;
   tossCooldown: number;
   decoyCooldown: number;
   checkpointX: number;
@@ -186,6 +201,8 @@ export interface CrowSentry {
   /** Vertical downward sweep depth of the searchlight cone (default 130px) */
   visionHeight?: number;
   distractedTimer: number;
+  /** Post-stun wake-up telegraph timer (paused + non-lethal while > 0) */
+  wakeBlinkTimer?: number;
 }
 
 export interface Sunseed {
@@ -264,6 +281,8 @@ export interface LevelDef {
   worldWidth: number;
   worldHeight: number;
   jetpackUnlocked: boolean;
+  /** Optional per-level tool loadout override; omitted -> resolved defaults by theme/plugin */
+  tools?: { foxy: FoxyToolId[]; hamsy: HamsyToolId[] };
   puzzleFlow: PuzzleBlockSpec[];
   spawnFoxy: { x: number; y: number };
   spawnHamsy: { x: number; y: number };
@@ -274,7 +293,7 @@ export interface LevelDef {
   plates: Omit<PressurePlate, "pressed">[];
   birdRopes: Omit<BirdRope, "unlocked" | "angle" | "angularVel" | "swingCount">[];
   hazards: Hazard[];
-  sentries: Omit<CrowSentry, "dir" | "distractedTimer">[];
+  sentries: Omit<CrowSentry, "dir" | "distractedTimer" | "wakeBlinkTimer">[];
   sunseeds: Omit<Sunseed, "collected">[];
   fuelNuts: Omit<FuelAcornNut, "available" | "regrowTimer">[];
   checkpoints: Omit<CheckpointFlag, "reached">[];
@@ -292,6 +311,7 @@ export interface GameState {
   stageKind?: StageKind;
   worldWidth: number;
   worldHeight: number;
+  activeTools: { foxy: FoxyToolId[]; hamsy: HamsyToolId[] };
   camera: CameraState;
   elapsedSec: number;
   totalSunseeds: number;

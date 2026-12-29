@@ -3,6 +3,11 @@ import type { GameState, PlayerInput } from "../types.js";
 import { emitParticles, setPropBanter } from "./effects.js";
 import { GRAVITY, MAX_FALL, getActiveSolids, moveAndCollide } from "./solids.js";
 
+/** Seconds a deployed Clockwork Decoy stays active. */
+export const DECOY_DURATION_SEC = 3.8;
+/** Seconds before Foxy can deploy another Clockwork Decoy. */
+export const DECOY_COOLDOWN_SEC = 8.5;
+
 /**
  * Steps Foxy (P1: Sly Bipedal Rogue): decoy deployment, Fox Toss,
  * bird-rope pendulum grab/swing, shadow dash, jump, and solid collision.
@@ -27,13 +32,18 @@ export function stepFoxy(
     .map((img) => ({ ...img, alpha: img.alpha - dt * 4.0 }))
     .filter((img) => img.alpha > 0.05);
 
-  if (foxyIn.ability3 && f.decoyCooldown <= 0 && !f.swingRopeId) {
+  if (
+    foxyIn.ability3 &&
+    state.activeTools.foxy.includes("decoy") &&
+    f.decoyCooldown <= 0 &&
+    !f.swingRopeId
+  ) {
     state.decoy = {
       x: f.x + f.w / 2 - 8,
       y: f.y + f.h - 18,
-      timer: 5.5,
+      timer: DECOY_DURATION_SEC,
     };
-    f.decoyCooldown = 1.2;
+    f.decoyCooldown = DECOY_COOLDOWN_SEC;
     emitParticles(state, f.x + f.w / 2, f.y + f.h - 10, 8, "#ffd452");
     setPropBanter(
       state,

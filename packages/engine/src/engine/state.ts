@@ -9,9 +9,11 @@ import {
   type CharacterId,
   FOXY_H,
   FOXY_W,
+  type FoxyToolId,
   type GameState,
   HAMSY_H,
   HAMSY_W,
+  type HamsyToolId,
   type LevelDef,
   type Rect,
 } from "../types.js";
@@ -19,6 +21,45 @@ import { computeCameraTarget, getBossCameraRect } from "./camera.js";
 import { emitParticles, enqueueBanter, setPropBanter } from "./effects.js";
 
 export { computeCameraTarget, emitParticles, enqueueBanter };
+
+/**
+ * Resolves the level-specific tool loadout: explicit `level.tools` wins;
+ * otherwise Gearworks / polarity stages equip the Magnet Collar + Repulsor,
+ * while Act 1 stages keep the classic Decoy loadout.
+ */
+export function resolveActiveTools(def: LevelDef): {
+  foxy: FoxyToolId[];
+  hamsy: HamsyToolId[];
+} {
+  const hasPolarity = Boolean(
+    def.pluginProps &&
+      typeof def.pluginProps === "object" &&
+      def.pluginProps.polarity,
+  );
+  const isGearworks =
+    def.themeId === "gearworks" ||
+    def.themeId === "act2_gearworks" ||
+    hasPolarity;
+
+  const defaultFoxy: FoxyToolId[] = isGearworks
+    ? ["dash", "toss", "wire", "magnet"]
+    : ["dash", "toss", "wire", "decoy"];
+  if (
+    isGearworks &&
+    (def.sentries.length > 0 || def.stageKind === "boss")
+  ) {
+    defaultFoxy.push("decoy");
+  }
+
+  const defaultHamsy: HamsyToolId[] = ["roll", "wrench"];
+  if (isGearworks) defaultHamsy.push("repulsor");
+  if (def.jetpackUnlocked) defaultHamsy.push("jetpack");
+
+  return {
+    foxy: def.tools?.foxy ? [...def.tools.foxy] : defaultFoxy,
+    hamsy: def.tools?.hamsy ? [...def.tools.hamsy] : defaultHamsy,
+  };
+}
 
 /** Instantiates a fresh simulation state from a compiled LevelDef. */
 export function createLevelStateFromDef(
@@ -50,6 +91,7 @@ export function createLevelStateFromDef(
     stageKind: def.stageKind,
     worldWidth: def.worldWidth,
     worldHeight: def.worldHeight,
+    activeTools: resolveActiveTools(def),
     camera: computeCameraTarget(
       foxyRect,
       hamsyRect,
@@ -77,6 +119,7 @@ export function createLevelStateFromDef(
       swingRopeId: null,
       swingRadius: 0,
       swingCooldown: 0,
+      swingCastTimer: 0,
       tossCooldown: 0,
       decoyCooldown: 0,
       checkpointX: def.spawnFoxy.x,
@@ -140,6 +183,7 @@ export function createLevelStateFromDef(
       ...s,
       dir: 1,
       distractedTimer: 0,
+      wakeBlinkTimer: 0,
     })),
     sunseeds: def.sunseeds.map((s) => ({ ...s, collected: false })),
     fuelNuts: def.fuelNuts.map((n) => ({

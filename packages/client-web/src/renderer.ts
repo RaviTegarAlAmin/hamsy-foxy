@@ -1,8 +1,10 @@
 import type { AssetManager, SpriteAtlas } from "./assets.js";
 import {
+  BIRD_ROPE_CONFIG,
   type CameraView,
   type CameraViewMode,
   type CharacterId,
+  DECOY_COOLDOWN_SEC,
   HUD_AUTOFADE_Y_PX,
   TOP_HUD_SAFE_PX,
   findReachableBirdAnchor,
@@ -380,19 +382,57 @@ function drawMechanismsAndProps(
 
     // Draw Foxy's fixed-length woven rope ONLY while Foxy has tied it to this bird!
     if (isTied) {
+      const ax = r.x;
+      const ay = r.y + birdBob;
+      const bx = foxyHandX;
+      const by = foxyHandY;
+      const speed = Math.abs(r.angularVel);
+      // Catenary gravity sag at low angular speed, whipping opposite momentum at high speed.
+      const sag = 8 + 14 * Math.max(0, 1 - speed / 3.2);
+      const whip = Math.max(-26, Math.min(26, -r.angularVel * 16));
+      const castTimer = state.foxy.swingCastTimer ?? 0;
+      const castPhase =
+        castTimer > 0 ? 1 - castTimer / BIRD_ROPE_CONFIG.castSnapSec : 0;
+      // Brief outward tether snap when the rope first ties onto the bird anchor.
+      const snap = castTimer > 0 ? Math.sin(castPhase * Math.PI) * 22 : 0;
+      const cosA = Math.cos(r.angle);
+      const sinA = Math.sin(r.angle);
+      const midX = (ax + bx) * 0.5;
+      const midY = (ay + by) * 0.5;
+      const ctrlX = midX + cosA * (whip * 2 + snap);
+      const ctrlY =
+        midY - sinA * (whip * 2 + snap) + sag * 2;
+
       ctx.strokeStyle = "#221518";
       ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(r.x, r.y + birdBob);
-      ctx.lineTo(foxyHandX, foxyHandY);
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
       ctx.stroke();
 
       ctx.strokeStyle = "#c88d4b";
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(r.x, r.y + birdBob);
-      ctx.lineTo(foxyHandX, foxyHandY);
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
       ctx.stroke();
+
+      ctx.save();
+      ctx.strokeStyle = "#f2c37e";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
+      ctx.stroke();
+      ctx.restore();
+
+      if (castTimer > 0) {
+        ctx.fillStyle = "#fff4d0";
+        ctx.beginPath();
+        ctx.arc(ax, ay, 3 + castPhase * 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Small woodland bird hovering overhead as tie point
@@ -509,25 +549,60 @@ function drawEntities(
     const coneTop = s.y - 14;
     const coneBot = coneTop + coneH;
     const farX = s.x + s.dir * s.visionRange;
-    ctx.fillStyle = s.distractedTimer > 0 ? "rgba(255, 214, 92, 0.16)" : "rgba(255, 72, 72, 0.24)";
+    const distracted = s.distractedTimer > 0;
+    const wakeBlink = (s.wakeBlinkTimer ?? 0) > 0;
+    // ~10Hz amber <-> warning-red blink telegraph before the crow re-arms.
+    const wakeFlash =
+      wakeBlink ? Math.floor((s.wakeBlinkTimer ?? 0) * 10) % 2 === 0 : false;
+
+    let coneFill: string;
+    let coneStroke: string;
+    let sprite: HTMLCanvasElement;
+    if (wakeBlink) {
+      coneFill = wakeFlash
+        ? "rgba(255, 190, 60, 0.28)"
+        : "rgba(255, 48, 48, 0.34)";
+      coneStroke = wakeFlash
+        ? "rgba(255, 214, 92, 0.85)"
+        : "rgba(255, 72, 72, 0.9)";
+      sprite = wakeFlash ? atlas.crowDistracted : atlas.crowSentry;
+    } else if (distracted) {
+      coneFill = "rgba(255, 214, 92, 0.16)";
+      coneStroke = "rgba(255, 214, 92, 0.35)";
+      sprite = atlas.crowDistracted;
+    } else {
+      coneFill = "rgba(255, 72, 72, 0.24)";
+      coneStroke = "rgba(255, 96, 96, 0.45)";
+      sprite = atlas.crowSentry;
+    }
+
+    ctx.fillStyle = coneFill;
     ctx.beginPath();
     ctx.moveTo(s.x, s.y + 10);
     ctx.lineTo(farX, coneTop);
     ctx.lineTo(farX, coneBot);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = s.distractedTimer > 0 ? "rgba(255, 214, 92, 0.35)" : "rgba(255, 96, 96, 0.45)";
+    ctx.strokeStyle = coneStroke;
     ctx.lineWidth = 1.5;
     ctx.stroke();
     blitCentered(
       ctx,
-      s.distractedTimer > 0 ? atlas.crowDistracted : atlas.crowSentry,
+      sprite,
       s.x + s.dir * 4,
       s.y + 14,
       0,
       s.dir,
       1,
     );
+    if (wakeBlink) {
+      // Rapidly blinking crow eyes matching the telegraph cone.
+      const eyeX = s.x + s.dir * 4;
+      const eyeY = s.y + 9;
+      ctx.fillStyle = wakeFlash ? "#ffe45c" : "#ff3b3b";
+      ctx.fillRect(eyeX - 5, eyeY, 3, 3);
+      ctx.fillRect(eyeX + 2, eyeY, 3, 3);
+    }
   }
 
   // Foxy Dash Afterimages
@@ -678,6 +753,29 @@ function drawBanterBubble(ctx: CanvasRenderingContext2D, state: GameState): void
   }
 }
 
+function formatFoxyToolHint(tools: GameState["activeTools"]["foxy"]): string {
+  const parts: string[] = [];
+  if (tools.includes("dash")) parts.push("Shift:Dash");
+  const eParts: string[] = [];
+  if (tools.includes("toss")) eParts.push("Toss");
+  if (tools.includes("wire")) eParts.push("Rope");
+  if (eParts.length > 0) parts.push(`E:${eParts.join("/")}`);
+  const ability3Parts: string[] = [];
+  if (tools.includes("decoy")) ability3Parts.push("F:Decoy");
+  if (tools.includes("magnet")) ability3Parts.push("Q:Magnet");
+  if (ability3Parts.length > 0) parts.push(ability3Parts.join(" "));
+  return parts.join(" · ");
+}
+
+function formatHamsyToolHint(tools: GameState["activeTools"]["hamsy"]): string {
+  const parts: string[] = [];
+  if (tools.includes("roll")) parts.push("↓:Roll");
+  if (tools.includes("wrench")) parts.push("/:Wrench");
+  if (tools.includes("jetpack")) parts.push("Enter:Jet");
+  if (tools.includes("repulsor")) parts.push("[O] Repulsor+");
+  return parts.join(" · ");
+}
+
 function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteAtlas): void {
   // Top-left P1 Foxy HUD
   ctx.fillStyle = "rgba(24, 19, 26, 0.88)";
@@ -694,7 +792,33 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
   ctx.fillText("♥ ".repeat(state.foxy.hearts), 66, 43);
   ctx.fillStyle = "#d9c6a3";
   ctx.font = "9px monospace";
-  ctx.fillText("Shift:Dash · E:Toss/Rope · F:Decoy", 66, 57);
+  ctx.fillText(formatFoxyToolHint(state.activeTools.foxy), 66, 57);
+
+  // Crisp Clockwork Decoy cooldown bar/badge when recharging.
+  if (
+    state.activeTools.foxy.includes("decoy") &&
+    state.foxy.decoyCooldown > 0
+  ) {
+    const ratio = Math.max(
+      0,
+      Math.min(1, 1 - state.foxy.decoyCooldown / DECOY_COOLDOWN_SEC),
+    );
+    ctx.fillStyle = "rgba(18, 14, 20, 0.9)";
+    ctx.fillRect(14, 66, 248, 11);
+    ctx.strokeStyle = "#ffd452";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(14, 66, 248, 11);
+    ctx.fillStyle = "rgba(255, 212, 82, 0.85)";
+    ctx.fillRect(15, 67, Math.round(246 * ratio), 9);
+    ctx.fillStyle = "#fff4e0";
+    ctx.font = "bold 8px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `DECOY COOLDOWN ${state.foxy.decoyCooldown.toFixed(1)}s`,
+      138,
+      74,
+    );
+  }
 
   // Top-center Sunseed & Stage Badge
   ctx.fillStyle = "rgba(24, 19, 26, 0.88)";
@@ -722,7 +846,7 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
   ctx.fillStyle = "#ff5c6c";
   ctx.fillText("♥ ".repeat(state.hamsy.hearts), VIEW_W - 66, 42);
 
-  if (state.hamsy.jetpackUnlocked) {
+  if (state.activeTools.hamsy.includes("jetpack")) {
     const gx = VIEW_W - 250;
     ctx.fillStyle = "#2b2226";
     ctx.fillRect(gx, 48, 178, 9);
@@ -739,7 +863,7 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
   } else {
     ctx.fillStyle = "#d9c6a3";
     ctx.font = "9px monospace";
-    ctx.fillText("↓:Roll · /:Wrench · [O] Repulsor+", VIEW_W - 66, 56);
+    ctx.fillText(formatHamsyToolHint(state.activeTools.hamsy), VIEW_W - 66, 56);
   }
 }
 

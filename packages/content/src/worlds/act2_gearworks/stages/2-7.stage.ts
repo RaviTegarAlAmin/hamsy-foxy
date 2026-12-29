@@ -88,6 +88,10 @@ export const ACT2_STAGE_7_LEVEL: LevelDef = {
   worldWidth: 1520,
   worldHeight: 800,
   jetpackUnlocked: true,
+  tools: {
+    foxy: ["dash", "toss", "wire", "decoy"],
+    hamsy: ["roll", "wrench", "jetpack"],
+  },
   puzzleFlow: [
     {
       id: "2-7-phase-1",

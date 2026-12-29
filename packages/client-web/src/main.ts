@@ -34,6 +34,11 @@ import { AssetManager } from "./assets.js";
 import { ProceduralAudio } from "./audio.js";
 import { RoomChatWidget } from "./chat.js";
 import {
+  ACT1_INTRO_CUTSCENE,
+  CutscenePlayer,
+  cutsceneForStage,
+} from "./cutscene.js";
+import {
   RoomClient,
   applySnapshotDelta,
   generateRoomCode,
@@ -78,7 +83,10 @@ const roomChatDock = document.getElementById("room-chat-dock") as HTMLElement;
 const inGameStageButtonsEl = document.getElementById("in-game-stage-buttons") as HTMLElement;
 const topBarEl = document.getElementById("top-bar") as HTMLElement;
 const btnMobileMenu = document.getElementById("btn-mobile-menu") as HTMLButtonElement;
+const btnStory = document.getElementById("btn-story") as HTMLButtonElement;
 const portraitMedia = window.matchMedia("(pointer: coarse) and (orientation: portrait)");
+const cutscenePlayer = new CutscenePlayer();
+const seenStageCutscenes = new Set<string>();
 
 function isPortraitLocked(): boolean {
   return inGame && portraitMedia.matches;
@@ -179,6 +187,20 @@ const touchPad = new TouchGamepad(touchRoot, () => {
   }
 });
 
+function beginCutscene(cutsceneId: string, preview: boolean): void {
+  if (!cutscenePlayer.play(cutsceneId, { preview })) return;
+  keys.clear();
+  touchPad.clearAll();
+  setMobileDrawerOpen(false);
+}
+
+function maybePlayStageIntroCutscene(stageId: string): void {
+  const cutsceneId = cutsceneForStage(stageId);
+  if (!cutsceneId || seenStageCutscenes.has(cutsceneId)) return;
+  seenStageCutscenes.add(cutsceneId);
+  beginCutscene(cutsceneId, false);
+}
+
 function showRoomBadge(code: string | null): void {
   if (code) {
     roomBadgeBtn.textContent = `CODE: ${code} 📋`;
@@ -200,6 +222,7 @@ function enterGame(stageId: string): void {
   homeScreen.classList.add("hidden");
   gameShell.classList.remove("hidden");
   renderStageSelectors();
+  maybePlayStageIntroCutscene(stageId);
 }
 
 function renderStageSelectors(): void {
@@ -240,6 +263,7 @@ function renderStageSelectors(): void {
         recordedClearForStageId = null;
         state = createLevelStateByStageId(mod.id, state.totalSunseeds);
         renderStageSelectors();
+        maybePlayStageIntroCutscene(mod.id);
       }
     });
     inGameStageButtonsEl.appendChild(barBtn);
@@ -289,6 +313,7 @@ function renderStageSelectors(): void {
 
 function returnHome(): void {
   inGame = false;
+  cutscenePlayer.skip();
   setMobileDrawerOpen(false);
   roomClient.disconnect();
   roomChat.setRoomActive(false);
@@ -425,6 +450,11 @@ homeBtnPcg.addEventListener("click", () => {
 // ---------------- IN-GAME TOP BAR & KEYBOARD ----------------
 btnHome.addEventListener("click", returnHome);
 
+btnStory.addEventListener("click", () => {
+  if (cutscenePlayer.isActive()) return;
+  beginCutscene(ACT1_INTRO_CUTSCENE.id, true);
+});
+
 roomBadgeBtn.addEventListener("click", async () => {
   const code = roomClient.roomCode;
   if (!code) return;
@@ -486,6 +516,7 @@ window.addEventListener("resize", handleOrientationGuard);
 window.addEventListener("keydown", (e) => {
   if (
     !inGame ||
+    cutscenePlayer.isActive() ||
     isPortraitLocked() ||
     roomChat.isTyping() ||
     document.activeElement === homeCodeInput
@@ -523,6 +554,7 @@ window.addEventListener("keyup", (e) => {
 });
 
 window.addEventListener("beforeunload", () => {
+  cutscenePlayer.dispose();
   roomClient.disconnect();
   roomChat.dispose();
   touchPad.dispose();
@@ -651,6 +683,12 @@ function frame(now: number): void {
   const delta = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
+  if (inGame && cutscenePlayer.isActive()) {
+    accumulator = 0;
+    requestAnimationFrame(frame);
+    return;
+  }
+
   if (inGame) {
     if (isPortraitLocked() && roomClient.role === null) {
       accumulator = 0;
@@ -658,7 +696,7 @@ function frame(now: number): void {
       accumulator += delta;
     }
 
-    while (accumulator >= FIXED_DT) {
+    while (accumulator >= FIXED_DT && !cutscenePlayer.isActive()) {
       if (roomClient.role === "hamsy") {
         roomClient.syncGuestInput(readHamsyInput(), now);
       } else {
@@ -701,6 +739,7 @@ function frame(now: number): void {
         if (state.levelId !== prevLevelId) {
           recordedClearForStageId = null;
           renderStageSelectors();
+          maybePlayStageIntroCutscene(state.levelId);
         }
         triggerAudioForStep(prevAudioSnap, state);
 
