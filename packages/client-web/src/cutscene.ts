@@ -2,13 +2,21 @@ export type CutsceneSpeaker = "foxy" | "hamsy" | "jiji" | "corvus" | "narrator";
 
 export type CutsceneExpression =
   | "smirk"
+  | "annoyed"
   | "excited"
+  | "indignant"
   | "proud"
   | "shocked"
   | "determined"
   | "menacing";
 
 export type CutsceneFxOverlay = "lantern_motes" | "sparks_feathers" | "moon_mist";
+
+export type ComicActionLinesKind =
+  | "radial_burst"
+  | "flight_blur"
+  | "tension_vertical"
+  | "bonk_stars";
 
 export interface CameraKeyframe {
   /** Normalized horizontal focus target inside the keyframe image (0 = left, 1 = right). */
@@ -37,6 +45,16 @@ export interface ComicSfxStamp {
   scale?: number;
 }
 
+/**
+ * Non-repeating (one-shot) frame animation sequence — plays frames 0..N-1 once
+ * and holds on the final frame while continuous blur/speed-line FX keep looping.
+ */
+export interface OneShotFrameSequence {
+  imageUrls: string[];
+  /** Milliseconds to hold each intermediate frame before advancing. */
+  frameMs: number;
+}
+
 export interface CutsceneTurn {
   speaker: CutsceneSpeaker;
   expression?: CutsceneExpression;
@@ -46,17 +64,26 @@ export interface CutsceneTurn {
   easeMs?: number;
   /** Impact camera shake intensity in px (decays over ~420ms). */
   shake?: number;
-  /** Brief comic impact flash alpha (0..1, decays over ~260ms). */
+  /** Brief comic impact flash alpha (0..1, decays over ~280ms). */
   flash?: number;
-  /** Draw radial comic speed-lines around viewport edges. */
-  speedLines?: boolean;
-  /** Optional comic book sound-effect stamp ("CRASH!!", "SNATCH!", etc.). */
+  /** Multi-line comic-book action effect (loops continuously during this turn). */
+  comicLines?: ComicActionLinesKind;
+  /** Optional Ben-Day halftone comic border tint when zooming tightly onto a character. */
+  halftoneTint?: string;
+  /**
+   * Triggers a single non-repeating wing-downstroke gust + backward-flight lift recoil
+   * when this turn begins, while `flight_blur` / `radial_burst` lines keep repeating.
+   */
+  oneShotWingFlap?: boolean;
+  /** Optional comic book sound-effect stamp ("CRASH!!", "FWOOOM!!", "BONK!!"). */
   sfxStamp?: ComicSfxStamp;
 }
 
 export interface CutsceneScene {
   id: string;
   imageUrl: string;
+  /** Optional non-repeating multi-frame sequence (plays once, holds final frame). */
+  oneShotFrames?: OneShotFrameSequence;
   caption?: string;
   fxOverlay?: CutsceneFxOverlay;
   turns: CutsceneTurn[];
@@ -86,128 +113,309 @@ export interface CutscenePlayOptions {
 // ---------------- Keyframe image paths ----------------
 
 const IMG_FESTIVAL = "/cutscenes/act1_01_festival.jpg";
+const IMG_FOXY_CUTIN = "/cutscenes/act1_02_foxy_cutin.jpg";
+const IMG_HAMSY_CUTIN = "/cutscenes/act1_03_hamsy_cutin.jpg";
+const IMG_BARON_OMEN = "/cutscenes/act1_04_baron_omen.jpg";
 const IMG_AMBUSH = "/cutscenes/act1_02_ambush.jpg";
 const IMG_PURSUIT = "/cutscenes/act1_03_pursuit.jpg";
 
-// ---------------- Showcase Motion-Comic Cutscenes ----------------
+// ---------------- Motion-Comic Storyboard Cutscenes ----------------
 
 export const ACT1_INTRO_CUTSCENE: CutsceneDef = {
   id: "act1-opening",
   shortTabLabel: "1-1 Opening",
   title: "ACT 1 · THE SUNSEED FESTIVAL HEIST",
   scenes: [
+    // SHOT 1: Wide Clockwork Square w/ NPC crowd, Mayor Jiji, tall Foxy & tiny knee-high Hamsy
     {
-      id: "scene-festival",
+      id: "scene-festival-wide",
       imageUrl: IMG_FESTIVAL,
       caption: "CLOCKWORK SQUARE · THE SUNSEED FESTIVAL",
       fxOverlay: "lantern_motes",
       turns: [
         {
           speaker: "narrator",
-          text: "Warm lantern light fills Clockwork Square. Mayor Jiji hosts the annual Sunseed Festival beneath the chiming belfry.",
-          camera: { focusX: 0.5, focusY: 0.52, zoom: 1.04, driftX: 0.008, driftZoom: 0.012 },
+          text: "Warm lantern light spills across Clockwork Square. Rabbits, badgers, owls, and mice gather as Mayor Jiji unveils the town's Sunseed Relic.",
+          camera: { focusX: 0.5, focusY: 0.52, zoom: 1.03, driftX: 0.008, driftZoom: 0.01 },
           easeMs: 900,
-        },
-        {
-          speaker: "foxy",
-          expression: "smirk",
-          text: "Free chestnut tarts, polished brass, and zero crow traps? Feels suspiciously peaceful, Hamsy.",
-          camera: { focusX: 0.25, focusY: 0.48, zoom: 1.56, tiltDeg: -0.8, driftX: 0.005, driftZoom: 0.01 },
-          easeMs: 680,
-        },
-        {
-          speaker: "hamsy",
-          expression: "excited",
-          text: "Relax, Foxy! Even my wrench gets a night off—did you see how bright Mayor Jiji's Sunseed Relic is?!",
-          camera: { focusX: 0.43, focusY: 0.62, zoom: 1.62, tiltDeg: 0.8, driftX: 0.004, driftZoom: 0.01 },
-          easeMs: 620,
         },
         {
           speaker: "jiji",
           expression: "proud",
-          text: "Ho-ho! Welcome, my friends! As long as this Sunseed glows, our clocktowers chime and every gear in town turns!",
-          camera: { focusX: 0.74, focusY: 0.54, zoom: 1.48, driftX: 0.006, driftZoom: 0.01 },
+          text: "Ho-ho! Welcome, citizens of Clockwork Town! As long as this Sunseed glows, every gear turns and every hearth stays warm!",
+          camera: { focusX: 0.69, focusY: 0.54, zoom: 1.56, driftX: 0.005, driftZoom: 0.01 },
           easeMs: 700,
+        },
+        {
+          speaker: "foxy",
+          expression: "annoyed",
+          text: "A whole square of cheering townsfolk... and somehow the noisiest tinker-hamster in the guild parks himself right on my boots.",
+          camera: { focusX: 0.36, focusY: 0.66, zoom: 1.54, tiltDeg: -0.6, driftX: -0.004 },
+          easeMs: 650,
+          halftoneTint: "#3cc7b2",
         },
       ],
     },
+
+    // SHOT 2: Foxy Dramatic Comic Close-Up (Teal Halftone Background Shift!)
     {
-      id: "scene-ambush",
+      id: "scene-banter-foxy",
+      imageUrl: IMG_FOXY_CUTIN,
+      caption: "FOXY · SOLO ROOFTOP ROGUE",
+      turns: [
+        {
+          speaker: "foxy",
+          expression: "smirk",
+          text: "Listen, fuzzball—foxes work sleek, solo, and silent. Hamsters clank around like runaway teakettles!",
+          camera: { focusX: 0.52, focusY: 0.45, zoom: 1.08, tiltDeg: -1.4, driftX: -0.006, driftZoom: 0.018 },
+          easeMs: 420,
+          comicLines: "radial_burst",
+          halftoneTint: "#3cc7b2",
+        },
+        {
+          speaker: "foxy",
+          expression: "smirk",
+          text: "Foxes and Guild hamsters haven't agreed since the Great Clocktower Dispute. I'm only here for the free chestnut tarts—keep your oily wrench off my scarf.",
+          camera: { focusX: 0.56, focusY: 0.42, zoom: 1.24, tiltDeg: -1.8, driftZoom: 0.012 },
+          easeMs: 480,
+          halftoneTint: "#3cc7b2",
+        },
+      ],
+    },
+
+    // SHOT 3: Hamsy Dramatic Comic Close-Up (Amber Starburst + Gears Background Shift!)
+    {
+      id: "scene-banter-hamsy",
+      imageUrl: IMG_HAMSY_CUTIN,
+      caption: "HAMSY · CLOCKWORK GUILD TINKER",
+      turns: [
+        {
+          speaker: "hamsy",
+          expression: "indignant",
+          text: "RUNAWAY TEAKETTLE?! Without Hamster Guild gears, your precious rooftops wouldn't even have chimneys to skulk behind!",
+          camera: { focusX: 0.48, focusY: 0.48, zoom: 1.1, tiltDeg: 1.6, driftX: 0.006, driftZoom: 0.02 },
+          easeMs: 360,
+          shake: 6,
+          comicLines: "radial_burst",
+          halftoneTint: "#ffd452",
+          sfxStamp: {
+            text: "CLANG!",
+            x: 0.24,
+            y: 0.22,
+            color: "#ffd452",
+            strokeColor: "#1d1004",
+            rotateDeg: -11,
+            scale: 0.94,
+          },
+        },
+        {
+          speaker: "hamsy",
+          expression: "indignant",
+          text: "And for the record, my Acorn Jetpack is a precision marvel—unlike SOME folks' glorified laundry rope!",
+          camera: { focusX: 0.45, focusY: 0.45, zoom: 1.26, tiltDeg: 2.0, driftZoom: 0.012 },
+          easeMs: 440,
+          comicLines: "radial_burst",
+          halftoneTint: "#ffd452",
+        },
+      ],
+    },
+
+    // SHOT 4: Dramatic Baron Corvus Entrance (Low on Talons & Cape -> Pan Up Back/Monocle -> Swooping Crows!)
+    {
+      id: "scene-baron-omen",
+      imageUrl: IMG_BARON_OMEN,
+      caption: "HIGH ABOVE THE SQUARE · UNINVITED GUESTS",
+      fxOverlay: "moon_mist",
+      turns: [
+        {
+          speaker: "corvus",
+          expression: "menacing",
+          text: "Heh... look at them bickering and feasting down there, oblivious beneath the moonlight.",
+          camera: { focusX: 0.34, focusY: 0.74, zoom: 1.92, tiltDeg: -1.0, driftY: -0.018 },
+          easeMs: 900,
+          comicLines: "tension_vertical",
+        },
+        {
+          speaker: "corvus",
+          expression: "menacing",
+          text: "Shall we have a party tonight as well, my birdies?",
+          camera: { focusX: 0.38, focusY: 0.26, zoom: 1.66, tiltDeg: -1.5, driftX: 0.008, driftZoom: 0.014 },
+          easeMs: 740,
+          shake: 4,
+          comicLines: "tension_vertical",
+          halftoneTint: "#ff5c7c",
+        },
+        {
+          speaker: "narrator",
+          text: "Four brass-winged crows peel off the gargoyle ledge and dive straight across the moonlit sky toward the Sunseed!",
+          camera: { focusX: 0.68, focusY: 0.48, zoom: 1.18, tiltDeg: 0.8, driftX: 0.006, driftY: 0.01 },
+          easeMs: 560,
+          comicLines: "flight_blur",
+          sfxStamp: {
+            text: "SWOOP!!",
+            x: 0.78,
+            y: 0.24,
+            color: "#ff6b8b",
+            strokeColor: "#14070c",
+            rotateDeg: 8,
+            scale: 0.96,
+          },
+        },
+      ],
+    },
+
+    // SHOT 5: Crow Underlings Ruckus & Failed Solo Grabs (Zero Coordination!)
+    {
+      id: "scene-heist-chaos",
       imageUrl: IMG_AMBUSH,
-      caption: "SUDDENLY · ABOVE THE LANTERN ARCH!",
+      caption: "CLOCKWORK SQUARE · TOTAL RUCKUS!",
+      fxOverlay: "sparks_feathers",
+      turns: [
+        {
+          speaker: "jiji",
+          expression: "shocked",
+          text: "Gasp—clockwork crows! They're smashing the lanterns and grabbing the Sunseed Relic! Somebody stop them!",
+          camera: { focusX: 0.78, focusY: 0.64, zoom: 1.58, tiltDeg: 1.4, driftX: -0.006 },
+          easeMs: 420,
+          shake: 10,
+          flash: 0.68,
+          comicLines: "radial_burst",
+          sfxStamp: {
+            text: "CRASH!!",
+            x: 0.26,
+            y: 0.22,
+            color: "#ffd452",
+            strokeColor: "#1a080c",
+            rotateDeg: -8,
+            scale: 1.05,
+          },
+        },
+        {
+          speaker: "foxy",
+          expression: "determined",
+          text: "Back off, short-stack—I'll hook the bird myself! Watch how a real rogue works!",
+          camera: { focusX: 0.28, focusY: 0.64, zoom: 1.58, tiltDeg: -1.4, driftX: 0.01 },
+          easeMs: 420,
+          comicLines: "radial_burst",
+          halftoneTint: "#3cc7b2",
+          sfxStamp: {
+            text: "WHIP!",
+            x: 0.44,
+            y: 0.34,
+            color: "#7ee7d8",
+            strokeColor: "#0c1b1d",
+            rotateDeg: -12,
+            scale: 0.88,
+          },
+        },
+        {
+          speaker: "hamsy",
+          expression: "shocked",
+          text: "HEY! Your anchor-rope just clipped my jetpack—you're tangling both of us! I had a clear wrench shot!",
+          camera: { focusX: 0.56, focusY: 0.72, zoom: 1.62, tiltDeg: 1.5, driftX: -0.008 },
+          easeMs: 420,
+          shake: 7,
+          comicLines: "radial_burst",
+          halftoneTint: "#ffd452",
+          sfxStamp: {
+            text: "TANGLE!",
+            x: 0.72,
+            y: 0.28,
+            color: "#ffd452",
+            strokeColor: "#1a1006",
+            rotateDeg: 9,
+            scale: 0.9,
+          },
+        },
+      ],
+    },
+
+    // SHOT 6: Baron Corvus Cool Backward-Flight Escape — ONE-SHOT WING FLAP + CONTINUOUS BLUR/LINES!
+    {
+      id: "scene-baron-flee",
+      imageUrl: IMG_AMBUSH,
+      caption: "THE ESCAPE · ONE MIGHTY WINGBEAT",
       fxOverlay: "sparks_feathers",
       turns: [
         {
           speaker: "corvus",
           expression: "menacing",
-          text: "CAW-HA-HA! Charming little party, Mayor—I'll be taking that Sunseed for my Grand Belfry!",
-          camera: { focusX: 0.52, focusY: 0.28, zoom: 1.52, tiltDeg: -1.4, driftY: -0.004, driftZoom: 0.014 },
-          easeMs: 420,
-          shake: 11,
-          flash: 0.72,
-          speedLines: true,
+          text: "CAW-HA-HA! A proud fox and a stubborn hamster tripping over each other? How delightfully pathetic!",
+          camera: { focusX: 0.52, focusY: 0.25, zoom: 1.78, tiltDeg: -2.4, driftX: 0.012, driftY: -0.008, driftZoom: 0.016 },
+          easeMs: 380,
+          shake: 10,
+          flash: 0.45,
+          comicLines: "flight_blur",
+          oneShotWingFlap: true,
           sfxStamp: {
-            text: "CRASH!!",
+            text: "FWOOOM!!",
             x: 0.74,
             y: 0.22,
-            color: "#ffd452",
-            strokeColor: "#1a080c",
-            rotateDeg: 9,
-            scale: 1.05,
+            color: "#ff5c7c",
+            strokeColor: "#14050a",
+            rotateDeg: 10,
+            scale: 1.06,
           },
         },
         {
-          speaker: "jiji",
-          expression: "shocked",
-          text: "Gasp—the Sunseed Relic! Baron Corvus! Without its light, the whole town will freeze by sunrise!",
-          camera: { focusX: 0.79, focusY: 0.65, zoom: 1.58, tiltDeg: 1.2, driftX: -0.004 },
+          speaker: "corvus",
+          expression: "menacing",
+          text: "The Sunseed is mine! Chase me to my Clocktower Belfry—if you don't throttle each other first!",
+          camera: { focusX: 0.51, focusY: 0.22, zoom: 1.62, tiltDeg: -1.6, driftX: 0.01, driftY: -0.01 },
           easeMs: 520,
-          shake: 5,
-          sfxStamp: {
-            text: "SNATCH!",
-            x: 0.26,
-            y: 0.24,
-            color: "#ff6b8b",
-            strokeColor: "#140910",
-            rotateDeg: -8,
-            scale: 0.92,
-          },
-        },
-        {
-          speaker: "foxy",
-          expression: "determined",
-          text: "Missed his cloak by an inch! Back to work, Hamsy—nobody ruins free tarts on my watch!",
-          camera: { focusX: 0.36, focusY: 0.64, zoom: 1.46, tiltDeg: -0.6, driftX: 0.008 },
-          easeMs: 560,
-          speedLines: true,
+          comicLines: "flight_blur",
         },
       ],
     },
+
+    // SHOT 7: Crow-Toss Crash-Landing Onto Foxy -> Reluctant Truce & Cooperation Reason!
     {
-      id: "scene-pursuit",
+      id: "scene-crash-truce",
       imageUrl: IMG_PURSUIT,
-      caption: "COURTYARD PARAPET · THE CHASE BEGINS",
+      caption: "COURTYARD PARAPET · AN UNLIKELY TRUCE",
       fxOverlay: "moon_mist",
       turns: [
         {
           speaker: "hamsy",
+          expression: "shocked",
+          text: "WHOA—OOF!! Those tin crows chucked me straight out of the sky—uh, sorry for crash-landing on your snout, Foxy!",
+          camera: { focusX: 0.43, focusY: 0.58, zoom: 1.7, tiltDeg: 2.2, driftX: -0.005 },
+          easeMs: 340,
+          shake: 14,
+          flash: 0.52,
+          comicLines: "bonk_stars",
+          sfxStamp: {
+            text: "BONK!!",
+            x: 0.32,
+            y: 0.24,
+            color: "#ffd452",
+            strokeColor: "#1b0d06",
+            rotateDeg: -12,
+            scale: 1.12,
+          },
+        },
+        {
+          speaker: "foxy",
+          expression: "annoyed",
+          text: "Get your acorn pack off my face... Ugh. Look at Corvus's fortress ahead: wide roof chasms, sealed brass gates, and tiny hamster-sized vents.",
+          camera: { focusX: 0.72, focusY: 0.42, zoom: 1.54, tiltDeg: -0.8, driftX: -0.006, driftZoom: 0.01 },
+          easeMs: 640,
+        },
+        {
+          speaker: "hamsy",
           expression: "determined",
-          text: "Goggles down, wrench tightened, acorn thrusters primed! Ready to crash his belfry?",
-          camera: { focusX: 0.54, focusY: 0.65, zoom: 1.62, tiltDeg: 0.7, driftX: -0.004, driftZoom: 0.01 },
-          easeMs: 620,
+          text: "Without my wrench and roll-vents, you're locked out—and without your rope and Fox Toss, I can't clear a single chasm. Neither of us can save the town alone!",
+          camera: { focusX: 0.54, focusY: 0.65, zoom: 1.62, tiltDeg: 0.8, driftX: -0.004 },
+          easeMs: 560,
+          halftoneTint: "#ffd452",
         },
         {
           speaker: "foxy",
           expression: "smirk",
-          text: "You handle the gears and tight vents. I'll handle the heights—and the style.",
-          camera: { focusX: 0.34, focusY: 0.5, zoom: 1.56, tiltDeg: -0.7, driftX: 0.005, driftZoom: 0.01 },
-          easeMs: 600,
-        },
-        {
-          speaker: "narrator",
-          text: "High ahead, Baron Corvus's Clocktower Belfry tolls into the fog. Into the Riveted Courtyard!",
-          camera: { focusX: 0.54, focusY: 0.5, zoom: 1.03, driftX: 0.006, driftZoom: 0.01 },
-          easeMs: 880,
+          text: "Tch. Fine—temporary truce, fuzzball. Your gears, my heights. Let's go crash the Baron's party and get that Sunseed back!",
+          camera: { focusX: 0.5, focusY: 0.5, zoom: 1.04, driftX: 0.006, driftZoom: 0.01 },
+          easeMs: 820,
+          comicLines: "radial_burst",
         },
       ],
     },
@@ -229,9 +437,9 @@ export const ACT1_MIDSTAGE_BEAT_CUTSCENE: CutsceneDef = {
         {
           speaker: "foxy",
           expression: "smirk",
-          text: "Look up past the parapet—Baron Corvus's belfry bell is already ringing. We're right on his tail!",
+          text: "Not bad for a teakettle—we actually made it past his first gates without tripping over each other!",
           camera: { focusX: 0.72, focusY: 0.42, zoom: 1.52, driftX: -0.006, driftZoom: 0.01 },
-          easeMs: 620,
+          easeMs: 600,
           sfxStamp: {
             text: "DONG!!",
             x: 0.78,
@@ -244,10 +452,11 @@ export const ACT1_MIDSTAGE_BEAT_CUTSCENE: CutsceneDef = {
         },
         {
           speaker: "hamsy",
-          expression: "excited",
-          text: "That final brass gate is bolted tight—give me a Fox Toss [E] up to that high vent ledge and I'll pop the lock!",
-          camera: { focusX: 0.48, focusY: 0.64, zoom: 1.58, driftX: -0.005 },
-          easeMs: 560,
+          expression: "determined",
+          text: "Don't celebrate yet—that final brass gate is bolted tight! Toss me up to the high vent [E] and I'll crack it wide open!",
+          camera: { focusX: 0.52, focusY: 0.64, zoom: 1.58, driftX: -0.005 },
+          easeMs: 540,
+          halftoneTint: "#ffd452",
         },
       ],
     },
@@ -269,12 +478,13 @@ export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
         {
           speaker: "corvus",
           expression: "menacing",
-          text: "CAW-AAWK! You crawled all the way up my tower?! Then witness the Sunseed-powered glory of my Belfry!",
-          camera: { focusX: 0.52, focusY: 0.28, zoom: 1.62, tiltDeg: -1.2, driftZoom: 0.015 },
-          easeMs: 460,
-          shake: 9,
+          text: "CAW-AAWK! The fox and hamster actually learned to cooperate?! No matter—witness the Sunseed-powered glory of my Belfry!",
+          camera: { focusX: 0.52, focusY: 0.26, zoom: 1.66, tiltDeg: -1.6, driftZoom: 0.016 },
+          easeMs: 420,
+          shake: 10,
           flash: 0.55,
-          speedLines: true,
+          comicLines: "flight_blur",
+          oneShotWingFlap: true,
           sfxStamp: {
             text: "CAW-AAWK!!",
             x: 0.24,
@@ -282,7 +492,7 @@ export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
             color: "#ff5c7c",
             strokeColor: "#12060a",
             rotateDeg: -7,
-            scale: 0.96,
+            scale: 0.98,
           },
         },
         {
@@ -290,15 +500,17 @@ export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
           expression: "determined",
           text: "Wait a second... hear that metallic clicking? That's not flesh and feathers—he's clockwork!",
           camera: { focusX: 0.28, focusY: 0.64, zoom: 1.56, driftX: 0.006 },
-          easeMs: 560,
+          easeMs: 520,
+          halftoneTint: "#3cc7b2",
         },
         {
           speaker: "hamsy",
           expression: "determined",
           text: "Then he's got rivets I can rattle! Bait him with your Decoy [F] and I'll jam his Strike Valves!",
           camera: { focusX: 0.57, focusY: 0.7, zoom: 1.6, driftX: -0.005 },
-          easeMs: 540,
-          speedLines: true,
+          easeMs: 500,
+          comicLines: "radial_burst",
+          halftoneTint: "#ffd452",
         },
       ],
     },
@@ -320,17 +532,18 @@ export const ACT1_BOSS_OUTRO_CUTSCENE: CutsceneDef = {
         {
           speaker: "hamsy",
           expression: "shocked",
-          text: "Whoa—the whole bird was a wind-up gramophone decoy! The real Baron already hauled the Sunseed underground!",
+          text: "Whoa—the whole bird was a wind-up gramophone decoy! The real Baron already hauled Mayor Jiji's Sunseed underground!",
           camera: { focusX: 0.54, focusY: 0.65, zoom: 1.56, driftX: -0.004 },
-          easeMs: 620,
-          shake: 4,
+          easeMs: 600,
+          shake: 5,
         },
         {
           speaker: "foxy",
-          expression: "determined",
-          text: "A brass trapdoor beneath the belfry... straight into his Grand Gearworks. Ready for Act 2, partner?",
-          camera: { focusX: 0.44, focusY: 0.54, zoom: 1.18, driftX: 0.006, driftZoom: 0.01 },
-          easeMs: 750,
+          expression: "smirk",
+          text: "A brass trapdoor beneath the belfry... straight into his Grand Gearworks. Guess our truce isn't over yet, partner.",
+          camera: { focusX: 0.44, focusY: 0.54, zoom: 1.16, driftX: 0.006, driftZoom: 0.01 },
+          easeMs: 740,
+          comicLines: "radial_burst",
         },
       ],
     },
@@ -398,7 +611,7 @@ export function getInGameTriggersForStage(
   );
 }
 
-// ---------------- On-Model Hi-Bit Portrait Crops ----------------
+// ---------------- On-Model Hi-Bit Expression Portrait Crops ----------------
 
 interface PortraitCrop {
   imageUrl: string;
@@ -417,22 +630,31 @@ const EXPRESSION_PORTRAITS: Record<
 > = {
   foxy: {
     default: {
-      imageUrl: IMG_FESTIVAL,
-      x: 0.2,
-      y: 0.3,
-      w: 0.145,
-      h: 0.24,
-      badgeIcon: "✦",
-      moodLabel: "SLY",
-    },
-    smirk: {
-      imageUrl: IMG_FESTIVAL,
-      x: 0.2,
-      y: 0.3,
-      w: 0.145,
-      h: 0.24,
+      imageUrl: IMG_FOXY_CUTIN,
+      x: 0.39,
+      y: 0.08,
+      w: 0.34,
+      h: 0.56,
       badgeIcon: "✦",
       moodLabel: "SMIRK",
+    },
+    smirk: {
+      imageUrl: IMG_FOXY_CUTIN,
+      x: 0.39,
+      y: 0.08,
+      w: 0.34,
+      h: 0.56,
+      badgeIcon: "✦",
+      moodLabel: "SMIRK",
+    },
+    annoyed: {
+      imageUrl: IMG_FESTIVAL,
+      x: 0.255,
+      y: 0.355,
+      w: 0.13,
+      h: 0.22,
+      badgeIcon: "💢",
+      moodLabel: "ANNOYED",
     },
     determined: {
       imageUrl: IMG_AMBUSH,
@@ -446,20 +668,29 @@ const EXPRESSION_PORTRAITS: Record<
   },
   hamsy: {
     default: {
-      imageUrl: IMG_FESTIVAL,
-      x: 0.365,
-      y: 0.51,
-      w: 0.14,
-      h: 0.23,
-      badgeIcon: "★",
-      moodLabel: "EXCITED",
+      imageUrl: IMG_HAMSY_CUTIN,
+      x: 0.31,
+      y: 0.14,
+      w: 0.32,
+      h: 0.54,
+      badgeIcon: "💢",
+      moodLabel: "FIRED UP",
+    },
+    indignant: {
+      imageUrl: IMG_HAMSY_CUTIN,
+      x: 0.31,
+      y: 0.14,
+      w: 0.32,
+      h: 0.54,
+      badgeIcon: "💢",
+      moodLabel: "INDIGNANT",
     },
     excited: {
       imageUrl: IMG_FESTIVAL,
-      x: 0.365,
-      y: 0.51,
-      w: 0.14,
-      h: 0.23,
+      x: 0.385,
+      y: 0.71,
+      w: 0.105,
+      h: 0.18,
       badgeIcon: "★",
       moodLabel: "EXCITED",
     },
@@ -485,19 +716,19 @@ const EXPRESSION_PORTRAITS: Record<
   jiji: {
     default: {
       imageUrl: IMG_FESTIVAL,
-      x: 0.605,
-      y: 0.29,
-      w: 0.19,
-      h: 0.31,
+      x: 0.585,
+      y: 0.37,
+      w: 0.145,
+      h: 0.24,
       badgeIcon: "♪",
       moodLabel: "PROUD",
     },
     proud: {
       imageUrl: IMG_FESTIVAL,
-      x: 0.605,
-      y: 0.29,
-      w: 0.19,
-      h: 0.31,
+      x: 0.585,
+      y: 0.37,
+      w: 0.145,
+      h: 0.24,
       badgeIcon: "♪",
       moodLabel: "PROUD",
     },
@@ -513,20 +744,20 @@ const EXPRESSION_PORTRAITS: Record<
   },
   corvus: {
     default: {
-      imageUrl: IMG_AMBUSH,
-      x: 0.445,
-      y: 0.04,
-      w: 0.15,
-      h: 0.245,
+      imageUrl: IMG_BARON_OMEN,
+      x: 0.37,
+      y: 0.12,
+      w: 0.18,
+      h: 0.3,
       badgeIcon: "☠",
       moodLabel: "MENACING",
     },
     menacing: {
-      imageUrl: IMG_AMBUSH,
-      x: 0.445,
-      y: 0.04,
-      w: 0.15,
-      h: 0.245,
+      imageUrl: IMG_BARON_OMEN,
+      x: 0.37,
+      y: 0.12,
+      w: 0.18,
+      h: 0.3,
       badgeIcon: "☠",
       moodLabel: "MENACING",
     },
@@ -691,6 +922,9 @@ function loadKeyframeImage(url: string): LoadedImageEntry {
 function preloadCutsceneImages(): void {
   if (typeof Image === "undefined") return;
   loadKeyframeImage(IMG_FESTIVAL);
+  loadKeyframeImage(IMG_FOXY_CUTIN);
+  loadKeyframeImage(IMG_HAMSY_CUTIN);
+  loadKeyframeImage(IMG_BARON_OMEN);
   loadKeyframeImage(IMG_AMBUSH);
   loadKeyframeImage(IMG_PURSUIT);
 }
@@ -760,7 +994,7 @@ export class CutscenePlayer {
   private lastFrameAt = 0;
   private rafId = 0;
 
-  private readonly motes = createAmbientMotes(28);
+  private readonly motes = createAmbientMotes(30);
 
   constructor() {
     window.addEventListener("keydown", this.handleKeyDown, true);
@@ -804,7 +1038,12 @@ export class CutscenePlayer {
 
   private startDef(def: CutsceneDef): void {
     this.def = def;
-    for (const s of def.scenes) loadKeyframeImage(s.imageUrl);
+    for (const s of def.scenes) {
+      loadKeyframeImage(s.imageUrl);
+      for (const u of s.oneShotFrames?.imageUrls ?? []) {
+        loadKeyframeImage(u);
+      }
+    }
     this.sceneIndex = 0;
     this.turnIndex = 0;
     this.prevSceneImageUrl = null;
@@ -838,6 +1077,18 @@ export class CutscenePlayer {
     }
   }
 
+  private resolveSceneImageUrl(scene: CutsceneScene, now: number): string {
+    const seq = scene.oneShotFrames;
+    if (!seq || seq.imageUrls.length === 0) return scene.imageUrl;
+    const elapsed = Math.max(0, now - this.sceneEnteredAt);
+    // Non-repeating: advances 0 -> 1 -> ... -> last, then stays on last frame permanently.
+    const idx = Math.min(
+      seq.imageUrls.length - 1,
+      Math.floor(elapsed / Math.max(40, seq.frameMs)),
+    );
+    return seq.imageUrls[idx] ?? scene.imageUrl;
+  }
+
   private applyCurrentTurn(now: number, keepPrevCam: boolean): void {
     const scene = this.def?.scenes[this.sceneIndex];
     const turn = scene?.turns[this.turnIndex];
@@ -849,10 +1100,9 @@ export class CutscenePlayer {
     if (keepPrevCam) {
       this.fromCam = { ...this.curCam };
     } else {
-      // Opening of a new scene: start slightly wider for a crisp comic punch-in.
       this.fromCam = {
-        focusX: clamp(turn.camera.focusX * 0.5 + 0.25, 0.1, 0.9),
-        focusY: clamp(turn.camera.focusY * 0.5 + 0.25, 0.1, 0.9),
+        focusX: clamp(turn.camera.focusX * 0.65 + 0.175, 0.1, 0.9),
+        focusY: clamp(turn.camera.focusY * 0.65 + 0.175, 0.1, 0.9),
         zoom: Math.max(1.0, turn.camera.zoom - 0.12),
         tiltDeg: 0,
       };
@@ -860,7 +1110,6 @@ export class CutscenePlayer {
     }
     this.toCam = { ...turn.camera };
 
-    // Layout wrapped dialogue text
     const ctx = this.ctx;
     if (ctx) {
       const hasPortrait = turn.speaker !== "narrator";
@@ -901,7 +1150,7 @@ export class CutscenePlayer {
       this.turnIndex += 1;
       this.applyCurrentTurn(now, true);
     } else if (this.sceneIndex + 1 < def.scenes.length) {
-      this.prevSceneImageUrl = scene.imageUrl;
+      this.prevSceneImageUrl = this.resolveSceneImageUrl(scene, now);
       this.prevSceneCam = { ...this.curCam };
       this.sceneIndex += 1;
       this.turnIndex = 0;
@@ -1054,7 +1303,6 @@ export class CutscenePlayer {
       );
     }
 
-    // Update smooth pan/zoom camera + subtle living drift
     const turnAgeMs = Math.max(0, now - this.turnEnteredAt);
     const turnAgeSec = turnAgeMs / 1000;
     const p = easeOutCubic(turnAgeMs / Math.max(1, this.camEaseMs));
@@ -1090,18 +1338,29 @@ export class CutscenePlayer {
     ctx.fillStyle = "#080e14";
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Top Header Bar (Title, preview tabs, SKIP)
+    // 2. Top Header Bar
     this.drawHeader(ctx, def);
 
-    // 3. Full-bleed Motion-Comic Frame with smooth pan/zoom, shake, flash, speed-lines
+    // 3. Full-bleed Motion-Comic Frame
     const turnAgeMs = Math.max(0, now - this.turnEnteredAt);
     const shakeDecay = turn.shake
-      ? Math.max(0, 1 - turnAgeMs / 420) * turn.shake
+      ? Math.max(0, 1 - turnAgeMs / 440) * turn.shake
       : 0;
-    const shakeX = shakeDecay > 0.1 ? Math.sin(now * 0.085) * shakeDecay : 0;
-    const shakeY = shakeDecay > 0.1 ? Math.cos(now * 0.11) * shakeDecay * 0.7 : 0;
+    const shakeX = shakeDecay > 0.1 ? Math.sin(now * 0.088) * shakeDecay : 0;
+    const shakeY = shakeDecay > 0.1 ? Math.cos(now * 0.115) * shakeDecay * 0.72 : 0;
 
-    // Parchment comic frame mat
+    // One-shot wing-flap lift recoil (fires ONCE on turn start, 0..520ms, never loops!)
+    let flapOffsetY = 0;
+    let flapZoomBoost = 0;
+    if (turn.oneShotWingFlap && turnAgeMs < 520) {
+      const fT = turnAgeMs / 520;
+      // Sharp downstroke dip followed by upward backward-flight surge, settling to 0
+      const pulse = Math.sin(fT * Math.PI);
+      flapOffsetY = fT < 0.35 ? pulse * 10 : -pulse * 14;
+      flapZoomBoost = pulse * 0.07;
+    }
+
+    // Parchment/brass comic frame mat
     ctx.save();
     ctx.fillStyle = "#141d24";
     ctx.fillRect(FRAME_RECT.x - 4, FRAME_RECT.y - 4, FRAME_RECT.w + 8, FRAME_RECT.h + 8);
@@ -1114,9 +1373,14 @@ export class CutscenePlayer {
     ctx.rect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
     ctx.clip();
 
-    // Draw outgoing scene during 320ms cross-fade
+    const activeImageUrl = this.resolveSceneImageUrl(scene, now);
+    const effectiveCam: CameraKeyframe = {
+      ...this.curCam,
+      zoom: this.curCam.zoom + flapZoomBoost,
+    };
+
     const sceneAgeMs = Math.max(0, now - this.sceneEnteredAt);
-    const fadeT = clamp01(sceneAgeMs / 320);
+    const fadeT = clamp01(sceneAgeMs / 260);
     if (this.prevSceneImageUrl && this.prevSceneCam && fadeT < 1) {
       this.drawKeyframeWithCamera(
         ctx,
@@ -1128,42 +1392,52 @@ export class CutscenePlayer {
       );
       this.drawKeyframeWithCamera(
         ctx,
-        scene.imageUrl,
-        this.curCam,
+        activeImageUrl,
+        effectiveCam,
         shakeX,
-        shakeY,
+        shakeY + flapOffsetY,
         fadeT,
       );
     } else {
       this.drawKeyframeWithCamera(
         ctx,
-        scene.imageUrl,
-        this.curCam,
+        activeImageUrl,
+        effectiveCam,
         shakeX,
-        shakeY,
+        shakeY + flapOffsetY,
         1,
       );
     }
 
-    // Ambient live particles over artwork (lantern motes, sparks/feathers, night mist)
+    // One-shot wing-downstroke wind-arc gust (runs ONCE 0..520ms, never repeats!)
+    if (turn.oneShotWingFlap && turnAgeMs < 520) {
+      this.drawOneShotWingBeatArc(ctx, turnAgeMs / 520);
+    }
+
+    // Ambient live particles over artwork
     if (scene.fxOverlay) {
       this.drawAmbientOverlay(ctx, scene.fxOverlay);
     }
 
-    // Comic radial action speed-lines on dramatic beats
-    if (turn.speedLines) {
-      this.drawSpeedLines(ctx, now);
+    // Comic Ben-Day halftone vignette tint on dramatic character zoom-ins
+    if (turn.halftoneTint) {
+      this.drawHalftoneEdgeFraming(ctx, turn.halftoneTint);
     }
 
-    // Subtle cinematic vignette (keeps bottom dialogue readable)
+    // Continuous multi-line comic-book action FX (keeps repeating smoothly!)
+    if (turn.comicLines) {
+      this.drawComicActionLines(ctx, turn.comicLines, now);
+    }
+
+    // Subtle bottom readability gradient
     const vig = ctx.createLinearGradient(
       0,
-      FRAME_RECT.y + FRAME_RECT.h * 0.45,
+      FRAME_RECT.y + FRAME_RECT.h * 0.48,
       0,
       FRAME_RECT.y + FRAME_RECT.h,
     );
     vig.addColorStop(0, "rgba(7, 11, 16, 0)");
-    vig.addColorStop(0.62, "rgba(7, 11, 16, 0.35)");
+    vig.addColorStop(0.62, "rgba(7, 11, 16, 0.34)");
     vig.addColorStop(1, "rgba(7, 11, 16, 0.86)");
     ctx.fillStyle = vig;
     ctx.fillRect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
@@ -1175,15 +1449,15 @@ export class CutscenePlayer {
       ctx.fillRect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
     }
 
-    // Scene location caption (top-left parchment box)
+    // Scene location caption
     if (scene.caption) {
       this.drawCaption(ctx, scene.caption);
     }
 
-    // Scene progress badge (top-right inside frame)
+    // Scene progress badge
     this.drawSceneBadge(ctx, def);
 
-    // Pop-in Comic SFX Stamp ("CRASH!!", "SNATCH!", "DONG!!")
+    // Pop-in Comic SFX Stamp
     if (turn.sfxStamp) {
       this.drawSfxStamp(ctx, turn.sfxStamp, turnAgeMs);
     }
@@ -1193,13 +1467,12 @@ export class CutscenePlayer {
 
     ctx.restore();
 
-    // Inner ink outline around comic panel
+    // Crisp outer ink outline
     ctx.strokeStyle = "#090c10";
     ctx.lineWidth = 3;
     ctx.strokeRect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
 
-    // Footer controls hint + turn dots
-    this.drawFooter(ctx, def, scene);
+    this.drawFooter(ctx, scene);
   }
 
   private drawKeyframeWithCamera(
@@ -1228,7 +1501,6 @@ export class CutscenePlayer {
     const ih = entry.img.naturalHeight;
     const zoom = Math.max(1.0, cam.zoom);
 
-    // Compute cover dimensions so image always fills FRAME_RECT with zero black bars
     const baseScale = Math.max(FRAME_RECT.w / iw, FRAME_RECT.h / ih);
     const drawW = iw * baseScale * zoom;
     const drawH = ih * baseScale * zoom;
@@ -1236,7 +1508,6 @@ export class CutscenePlayer {
     const targetOffsetX = FRAME_RECT.w * 0.5 - cam.focusX * drawW;
     const targetOffsetY = FRAME_RECT.h * 0.48 - cam.focusY * drawH;
 
-    // Clamp inside image bounds so we never expose blank edges while panning
     const clampedX = clamp(targetOffsetX, FRAME_RECT.w - drawW, 0);
     const clampedY = clamp(targetOffsetY, FRAME_RECT.h - drawH, 0);
 
@@ -1245,8 +1516,7 @@ export class CutscenePlayer {
     if (cam.tiltDeg && Math.abs(cam.tiltDeg) > 0.05) {
       ctx.translate(cx, cy);
       ctx.rotate((cam.tiltDeg * Math.PI) / 180);
-      // Slight 1.03 safety scale so tilt never exposes corners
-      ctx.scale(1.03, 1.03);
+      ctx.scale(1.04, 1.04);
       ctx.translate(-cx, -cy);
     }
 
@@ -1261,6 +1531,186 @@ export class CutscenePlayer {
     ctx.restore();
   }
 
+  /**
+   * Renders a single non-repeating comic wing-downstroke sweep & gust arcs
+   * (`progress` goes 0 -> 1 once on turn start, then never repeats).
+   */
+  private drawOneShotWingBeatArc(
+    ctx: CanvasRenderingContext2D,
+    progress: number,
+  ): void {
+    const t = clamp01(progress);
+    const cx = FRAME_RECT.x + FRAME_RECT.w * 0.5;
+    const cy = FRAME_RECT.y + FRAME_RECT.h * 0.34;
+    const alpha = Math.sin(t * Math.PI) * 0.82;
+    const sweepY = -70 + easeOutCubic(t) * 165;
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 224, 150, ${alpha.toFixed(3)})`;
+    ctx.lineCap = "round";
+
+    // Left & right twin brass-wing wind-sweep arcs moving downward ONCE
+    for (const side of [-1, 1] as const) {
+      for (let band = 0; band < 3; band += 1) {
+        const radiusX = 155 + band * 48 + t * 55;
+        const radiusY = 58 + band * 24;
+        ctx.lineWidth = 6 - band * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx + side * 42, cy + sweepY - 30 - band * 10);
+        ctx.quadraticCurveTo(
+          cx + side * (radiusX * 0.65),
+          cy + sweepY - radiusY * 0.45,
+          cx + side * radiusX,
+          cy + sweepY + 34 + band * 12,
+        );
+        ctx.stroke();
+      }
+    }
+
+    // Downward wind shockwave ring expanding once beneath wings
+    ctx.strokeStyle = `rgba(255, 122, 150, ${(alpha * 0.55).toFixed(3)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(
+      cx,
+      cy + 75 + t * 48,
+      90 + t * 210,
+      16 + t * 28,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawHalftoneEdgeFraming(
+    ctx: CanvasRenderingContext2D,
+    tint: string,
+  ): void {
+    ctx.save();
+    // Subtle corner comic halftone dot clusters framing the dramatic zoom-in
+    ctx.fillStyle = tint;
+    const step = 12;
+    for (let y = FRAME_RECT.y + 8; y < FRAME_RECT.y + FRAME_RECT.h - 110; y += step) {
+      for (const side of [0, 1] as const) {
+        for (let col = 0; col < 5; col += 1) {
+          const x =
+            side === 0
+              ? FRAME_RECT.x + 8 + col * step
+              : FRAME_RECT.x + FRAME_RECT.w - 8 - col * step;
+          const r = Math.max(0.7, 3.1 - col * 0.58);
+          ctx.globalAlpha = Math.max(0.04, 0.24 - col * 0.045);
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Continuous multi-line comic book action FX (radial speed bursts, diagonal
+   * flight motion-blur streaks, dramatic tension lines, or crash-landing stars).
+   */
+  private drawComicActionLines(
+    ctx: CanvasRenderingContext2D,
+    kind: ComicActionLinesKind,
+    now: number,
+  ): void {
+    ctx.save();
+    const t = now * 0.001;
+
+    if (kind === "radial_burst") {
+      const cx = FRAME_RECT.x + FRAME_RECT.w * 0.5;
+      const cy = FRAME_RECT.y + FRAME_RECT.h * 0.43;
+      const outerR = Math.hypot(FRAME_RECT.w, FRAME_RECT.h) * 0.65;
+      const rays = 48;
+      for (let i = 0; i < rays; i += 1) {
+        const jitter = Math.sin(t * 14 + i * 7.3) * 0.012;
+        const a = (i / rays) * Math.PI * 2 + jitter;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 10 + i * 2.1);
+        const innerR = outerR * (0.52 + ((i * 29) % 10) * 0.024 - pulse * 0.04);
+        ctx.strokeStyle =
+          i % 4 === 0
+            ? `rgba(12, 16, 22, ${(0.42 + pulse * 0.18).toFixed(3)})`
+            : `rgba(255, 244, 214, ${(0.22 + pulse * 0.22).toFixed(3)})`;
+        ctx.lineWidth = i % 3 === 0 ? 3.2 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+        ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+        ctx.stroke();
+      }
+    } else if (kind === "flight_blur") {
+      // Continuously streaming diagonal motion-blur & wind-speed lines (Baron flying backward!)
+      const angle = -0.34; // streaking upward-right -> downward-left
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const streakCount = 42;
+      for (let i = 0; i < streakCount; i += 1) {
+        const seed = (i * 197 + 41) % 100;
+        const speed = 1.6 + (seed % 5) * 0.45;
+        const travel = (((t * speed + seed * 0.037) % 1) + 1) % 1;
+        const startX =
+          FRAME_RECT.x + FRAME_RECT.w * (1.15 - travel * 1.35);
+        const startY =
+          FRAME_RECT.y + ((i * 29.7) % (FRAME_RECT.h - 40)) + 10;
+        const len = 85 + (seed % 4) * 58;
+        const isCrimson = i % 7 === 0;
+        const isDark = i % 5 === 0;
+        ctx.strokeStyle = isCrimson
+          ? "rgba(255, 92, 124, 0.45)"
+          : isDark
+            ? "rgba(8, 12, 18, 0.42)"
+            : "rgba(255, 242, 205, 0.34)";
+        ctx.lineWidth = isDark ? 3.2 : 1.8 + (seed % 3) * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX - cos * len, startY - sin * len);
+        ctx.stroke();
+      }
+    } else if (kind === "tension_vertical") {
+      // Dramatic vertical manga dread lines descending from the top edge
+      const cols = 38;
+      for (let i = 0; i < cols; i += 1) {
+        const x = FRAME_RECT.x + (i / (cols - 1)) * FRAME_RECT.w;
+        const sway = Math.sin(t * 3.5 + i * 1.9) * 14;
+        const h = 72 + ((i * 53) % 85) + sway;
+        ctx.strokeStyle =
+          i % 3 === 0 ? "rgba(255, 92, 124, 0.24)" : "rgba(6, 10, 15, 0.56)";
+        ctx.lineWidth = i % 4 === 0 ? 3 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, FRAME_RECT.y);
+        ctx.lineTo(x, FRAME_RECT.y + h);
+        ctx.stroke();
+      }
+    } else if (kind === "bonk_stars") {
+      // Impact radial burst + continuously orbiting cartoon dizzy stars!
+      const cx = FRAME_RECT.x + FRAME_RECT.w * 0.46;
+      const cy = FRAME_RECT.y + FRAME_RECT.h * 0.36;
+      const outerR = Math.hypot(FRAME_RECT.w, FRAME_RECT.h) * 0.6;
+      for (let i = 0; i < 32; i += 1) {
+        const a = (i / 32) * Math.PI * 2;
+        const innerR = outerR * (0.48 + (i % 3) * 0.06);
+        ctx.strokeStyle = "rgba(255, 224, 120, 0.36)";
+        ctx.lineWidth = i % 2 === 0 ? 3 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+        ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+        ctx.stroke();
+      }
+      for (let s = 0; s < 5; s += 1) {
+        const a = t * 2.8 + (s / 5) * Math.PI * 2;
+        const sx = cx + Math.cos(a) * 115;
+        const sy = cy - 28 + Math.sin(a) * 32;
+        drawComicStar(ctx, sx, sy, 11, s % 2 === 0 ? "#ffd452" : "#ff8b6a");
+      }
+    }
+
+    ctx.restore();
+  }
+
   private drawAmbientOverlay(
     ctx: CanvasRenderingContext2D,
     kind: CutsceneFxOverlay,
@@ -1268,7 +1718,8 @@ export class CutscenePlayer {
     ctx.save();
     for (const m of this.motes) {
       const t = this.animTime;
-      const speedMult = kind === "sparks_feathers" ? 2.4 : kind === "moon_mist" ? 0.65 : 1.0;
+      const speedMult =
+        kind === "sparks_feathers" ? 2.4 : kind === "moon_mist" ? 0.65 : 1.0;
       const px =
         FRAME_RECT.x +
         ((((m.x + m.vx * t * speedMult) % 1) + 1) % 1) * FRAME_RECT.w;
@@ -1300,26 +1751,6 @@ export class CutscenePlayer {
     ctx.restore();
   }
 
-  private drawSpeedLines(ctx: CanvasRenderingContext2D, now: number): void {
-    const cx = FRAME_RECT.x + FRAME_RECT.w * 0.5;
-    const cy = FRAME_RECT.y + FRAME_RECT.h * 0.42;
-    const outerR = Math.hypot(FRAME_RECT.w, FRAME_RECT.h) * 0.62;
-    const pulse = 0.5 + 0.5 * Math.sin(now * 0.02);
-    ctx.save();
-    ctx.strokeStyle = `rgba(255, 240, 200, ${(0.22 + pulse * 0.14).toFixed(3)})`;
-    ctx.lineWidth = 2;
-    const rays = 34;
-    for (let i = 0; i < rays; i += 1) {
-      const a = (i / rays) * Math.PI * 2 + Math.sin(i * 19.3) * 0.04;
-      const innerR = outerR * (0.56 + ((i * 37) % 10) * 0.022);
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
-      ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
   private drawCaption(ctx: CanvasRenderingContext2D, caption: string): void {
     ctx.save();
     ctx.font = font(800, 11);
@@ -1346,14 +1777,14 @@ export class CutscenePlayer {
   }
 
   private drawSceneBadge(ctx: CanvasRenderingContext2D, def: CutsceneDef): void {
-    const text = `SCENE ${this.sceneIndex + 1}/${def.scenes.length}`;
+    const text = `SHOT ${this.sceneIndex + 1}/${def.scenes.length}`;
     ctx.save();
     ctx.font = font(800, 10);
     const w = ctx.measureText(text).width + 18;
     const h = 22;
     const x = FRAME_RECT.x + FRAME_RECT.w - w - 12;
     const y = FRAME_RECT.y + 12;
-    ctx.fillStyle = "rgba(10, 16, 22, 0.82)";
+    ctx.fillStyle = "rgba(10, 16, 22, 0.84)";
     pathRoundRect(ctx, x, y, w, h, 4);
     ctx.fill();
     ctx.strokeStyle = BRASS;
@@ -1372,7 +1803,6 @@ export class CutscenePlayer {
     turnAgeMs: number,
   ): void {
     const pop = clamp01(turnAgeMs / 170);
-    // Slight comic overshoot spring
     const spring = pop < 1 ? 0.4 + 0.72 * Math.sin(pop * Math.PI * 0.72) : 1.0;
     const x = FRAME_RECT.x + FRAME_RECT.w * stamp.x;
     const y = FRAME_RECT.y + FRAME_RECT.h * stamp.y;
@@ -1416,7 +1846,6 @@ export class CutscenePlayer {
     ctx.scale(popScale, popScale);
     ctx.translate(-(bx + boxW / 2), -(by + boxH));
 
-    // Portrait card on left for speaking characters (cropped live from our on-model Hi-Bit art!)
     let bubbleX = bx;
     let bubbleW = boxW;
     if (portrait) {
@@ -1426,12 +1855,10 @@ export class CutscenePlayer {
       const talkingBob =
         this.revealChars < this.totalChars ? Math.sin(now * 0.032) * 2.2 : 0;
 
-      // Shadow
       ctx.fillStyle = "rgba(5, 8, 12, 0.55)";
       pathRoundRect(ctx, px + 3, py + 3 + talkingBob, pSize, pSize, 10);
       ctx.fill();
 
-      // Portrait frame
       ctx.save();
       pathRoundRect(ctx, px, py + talkingBob, pSize, pSize, 10);
       ctx.clip();
@@ -1448,13 +1875,11 @@ export class CutscenePlayer {
       }
       ctx.restore();
 
-      // Crisp colored comic border around portrait
       ctx.strokeStyle = style.accent;
       ctx.lineWidth = 3;
       pathRoundRect(ctx, px, py + talkingBob, pSize, pSize, 10);
       ctx.stroke();
 
-      // Expression emoticon pill top-right of portrait
       const iconW = 24;
       const iconH = 22;
       const ix = px + pSize - iconW + 4;
@@ -1475,7 +1900,6 @@ export class CutscenePlayer {
       bubbleW = boxW - pSize - 12;
     }
 
-    // Bubble drop shadow
     ctx.fillStyle = "rgba(6, 9, 13, 0.5)";
     if (turn.speaker === "corvus") {
       traceShoutBubble(ctx, bubbleX + 3, by + 3, bubbleW, boxH);
@@ -1492,7 +1916,6 @@ export class CutscenePlayer {
       ctx.fill();
     }
 
-    // Speech tail pointing toward portrait
     if (portrait) {
       ctx.fillStyle = style.bubbleBg;
       ctx.beginPath();
@@ -1506,7 +1929,6 @@ export class CutscenePlayer {
       ctx.stroke();
     }
 
-    // Bubble fill + border
     ctx.fillStyle = style.bubbleBg;
     if (turn.speaker === "corvus") {
       traceShoutBubble(ctx, bubbleX, by, bubbleW, boxH);
@@ -1530,7 +1952,6 @@ export class CutscenePlayer {
       ctx.stroke();
     }
 
-    // Speaker badge + mood tag
     ctx.font = font(900, 11);
     const labelText = portrait
       ? `${style.label} · ${portrait.moodLabel}`
@@ -1549,7 +1970,6 @@ export class CutscenePlayer {
     ctx.textBaseline = "middle";
     ctx.fillText(labelText, badgeX + 9, badgeY + 10);
 
-    // Typewriter text
     ctx.font = font(700, 14);
     ctx.fillStyle = turn.speaker === "corvus" ? "#2e0d14" : "#1d150e";
     ctx.textBaseline = "alphabetic";
@@ -1564,16 +1984,13 @@ export class CutscenePlayer {
       ctx.fillText(shown, textX, firstBaseline + i * 20);
     }
 
-    // Next / Finish indicator
     if (this.revealChars >= this.totalChars) {
       const bob = Math.sin(now / 150) * 1.8;
       const label = this.isLastTurn() ? "PLAY ▶" : "NEXT ▼";
       ctx.font = font(900, 11);
-      const lw = ctx.measureText(label).width;
       ctx.fillStyle = turn.speaker === "narrator" ? "#7a4e16" : "#241910";
       ctx.textAlign = "right";
       ctx.fillText(label, bubbleX + bubbleW - 14, by + boxH - 11 + bob);
-      void lw;
     }
 
     ctx.restore();
@@ -1589,7 +2006,6 @@ export class CutscenePlayer {
     ctx.textBaseline = "middle";
     ctx.fillText(def.title, 20, 26);
 
-    // Preview tabs
     for (const tab of this.previewTabs()) {
       const active = this.def?.id === tab.def.id;
       ctx.fillStyle = active ? AMBER : "#16222b";
@@ -1608,7 +2024,6 @@ export class CutscenePlayer {
       );
     }
 
-    // SKIP button
     ctx.fillStyle = "#18242e";
     pathRoundRect(ctx, SKIP_RECT.x, SKIP_RECT.y, SKIP_RECT.w, SKIP_RECT.h, 5);
     ctx.fill();
@@ -1618,13 +2033,16 @@ export class CutscenePlayer {
     ctx.font = font(800, 11);
     ctx.fillStyle = PARCHMENT;
     ctx.textAlign = "center";
-    ctx.fillText("SKIP [ESC]", SKIP_RECT.x + SKIP_RECT.w / 2, SKIP_RECT.y + SKIP_RECT.h / 2 + 0.5);
+    ctx.fillText(
+      "SKIP [ESC]",
+      SKIP_RECT.x + SKIP_RECT.w / 2,
+      SKIP_RECT.y + SKIP_RECT.h / 2 + 0.5,
+    );
     ctx.restore();
   }
 
   private drawFooter(
     ctx: CanvasRenderingContext2D,
-    def: CutsceneDef,
     scene: CutsceneScene,
   ): void {
     const y = H - 15;
@@ -1635,19 +2053,43 @@ export class CutscenePlayer {
     ctx.textBaseline = "middle";
     ctx.fillText("CLICK / SPACE / ENTER TO ADVANCE · ESC TO SKIP", 20, y);
 
-    // Turn progress dots for the current scene
     const dotSpacing = 12;
     const totalW = (scene.turns.length - 1) * dotSpacing;
     const startX = W - 24 - totalW;
     for (let i = 0; i < scene.turns.length; i += 1) {
       ctx.beginPath();
       ctx.arc(startX + i * dotSpacing, y, i === this.turnIndex ? 4 : 2.6, 0, Math.PI * 2);
-      ctx.fillStyle = i === this.turnIndex ? AMBER : i < this.turnIndex ? BRASS : "#334756";
+      ctx.fillStyle =
+        i === this.turnIndex ? AMBER : i < this.turnIndex ? BRASS : "#334756";
       ctx.fill();
     }
-    void def;
     ctx.restore();
   }
+}
+
+function drawComicStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  fill: string,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const rad = i % 2 === 0 ? r : r * 0.44;
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = "#160d06";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function traceShoutBubble(
