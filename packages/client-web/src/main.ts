@@ -37,6 +37,7 @@ import {
   ACT1_INTRO_CUTSCENE,
   CutscenePlayer,
   cutsceneForStage,
+  getInGameTriggersForStage,
 } from "./cutscene.js";
 import {
   RoomClient,
@@ -199,6 +200,39 @@ function maybePlayStageIntroCutscene(stageId: string): void {
   if (!cutsceneId || seenStageCutscenes.has(cutsceneId)) return;
   seenStageCutscenes.add(cutsceneId);
   beginCutscene(cutsceneId, false);
+}
+
+function maybePlayInGameCutsceneTriggers(
+  prevBossBehavior: BossBehaviorState | null,
+  nextState: GameState,
+): void {
+  if (nextState.isCustomLevel || cutscenePlayer.isActive()) return;
+
+  // 1. Mid-stage spatial trigger_x beats (e.g., reaching Block C gatehouse in 1-1)
+  const leadX = Math.max(nextState.foxy.x, nextState.hamsy.x);
+  for (const trig of getInGameTriggersForStage(nextState.levelId, "trigger_x")) {
+    if (seenStageCutscenes.has(trig.id)) continue;
+    if (typeof trig.triggerX === "number" && leadX >= trig.triggerX) {
+      seenStageCutscenes.add(trig.id);
+      beginCutscene(trig.cutsceneId, false);
+      return;
+    }
+  }
+
+  // 2. Boss defeat cinematic trigger (e.g., Automaton Corvus Gramophone Twist)
+  const nextBoss = nextState.pluginState?.boss as Partial<BossRuntimeState> | undefined;
+  const nextBehavior =
+    typeof nextBoss?.behavior === "string"
+      ? (nextBoss.behavior as BossBehaviorState)
+      : null;
+  if (prevBossBehavior !== "defeated" && nextBehavior === "defeated") {
+    for (const trig of getInGameTriggersForStage(nextState.levelId, "boss_defeat")) {
+      if (seenStageCutscenes.has(trig.id)) continue;
+      seenStageCutscenes.add(trig.id);
+      beginCutscene(trig.cutsceneId, false);
+      return;
+    }
+  }
 }
 
 function showRoomBadge(code: string | null): void {
@@ -740,6 +774,8 @@ function frame(now: number): void {
           recordedClearForStageId = null;
           renderStageSelectors();
           maybePlayStageIntroCutscene(state.levelId);
+        } else {
+          maybePlayInGameCutsceneTriggers(prevAudioSnap.bossBehavior, state);
         }
         triggerAudioForStep(prevAudioSnap, state);
 

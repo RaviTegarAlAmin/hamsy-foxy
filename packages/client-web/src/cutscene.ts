@@ -1,167 +1,545 @@
-export type CutsceneSpeaker = "foxy" | "hamsy" | "corvus" | "narrator";
+export type CutsceneSpeaker = "foxy" | "hamsy" | "jiji" | "corvus" | "narrator";
 
-export type CutsceneSceneKind =
-  | "moonlit_courtyard"
-  | "heirloom_reliquary"
-  | "corvus_belfry"
-  | "gearworks_descent"
-  | "gearworks_core";
+export type CutsceneExpression =
+  | "smirk"
+  | "excited"
+  | "proud"
+  | "shocked"
+  | "determined"
+  | "menacing";
 
-export interface CutsceneDialogueLine {
-  speaker: CutsceneSpeaker;
-  text: string;
+export type CutsceneFxOverlay = "lantern_motes" | "sparks_feathers" | "moon_mist";
+
+export interface CameraKeyframe {
+  /** Normalized horizontal focus target inside the keyframe image (0 = left, 1 = right). */
+  focusX: number;
+  /** Normalized vertical focus target inside the keyframe image (0 = top, 1 = bottom). */
+  focusY: number;
+  /** Zoom multiplier (>= 1.0). */
+  zoom: number;
+  /** Optional subtle comic camera tilt in degrees. */
+  tiltDeg?: number;
+  /** Gentle continuous pan drift while reading this turn (normalized units / sec). */
+  driftX?: number;
+  driftY?: number;
+  /** Gentle continuous zoom drift while reading this turn (zoom / sec). */
+  driftZoom?: number;
 }
 
-export interface CutscenePanel {
+export interface ComicSfxStamp {
+  text: string;
+  /** Normalized position in the viewport (0..1). */
+  x: number;
+  y: number;
+  color: string;
+  strokeColor?: string;
+  rotateDeg: number;
+  scale?: number;
+}
+
+export interface CutsceneTurn {
+  speaker: CutsceneSpeaker;
+  expression?: CutsceneExpression;
+  text: string;
+  camera: CameraKeyframe;
+  /** Camera transition duration in milliseconds (default 650ms). */
+  easeMs?: number;
+  /** Impact camera shake intensity in px (decays over ~420ms). */
+  shake?: number;
+  /** Brief comic impact flash alpha (0..1, decays over ~260ms). */
+  flash?: number;
+  /** Draw radial comic speed-lines around viewport edges. */
+  speedLines?: boolean;
+  /** Optional comic book sound-effect stamp ("CRASH!!", "SNATCH!", etc.). */
+  sfxStamp?: ComicSfxStamp;
+}
+
+export interface CutsceneScene {
   id: string;
-  sceneKind: CutsceneSceneKind;
+  imageUrl: string;
   caption?: string;
-  dialogue: CutsceneDialogueLine[];
+  fxOverlay?: CutsceneFxOverlay;
+  turns: CutsceneTurn[];
 }
 
 export interface CutsceneDef {
   id: string;
+  shortTabLabel: string;
   title: string;
-  panels: CutscenePanel[];
+  scenes: CutsceneScene[];
+}
+
+export interface InGameCutsceneTrigger {
+  id: string;
+  stageId: string;
+  cutsceneId: string;
+  kind: "stage_start" | "trigger_x" | "boss_defeat";
+  triggerX?: number;
 }
 
 export interface CutscenePlayOptions {
-  /** Preview mode exposes Act 1 / Act 2 tabs so both intros can be browsed anytime. */
+  /** Preview mode exposes tabs to jump between showcase cutscenes anytime. */
   preview?: boolean;
   onComplete?: () => void;
 }
 
+// ---------------- Keyframe image paths ----------------
+
+const IMG_FESTIVAL = "/cutscenes/act1_01_festival.jpg";
+const IMG_AMBUSH = "/cutscenes/act1_02_ambush.jpg";
+const IMG_PURSUIT = "/cutscenes/act1_03_pursuit.jpg";
+
+// ---------------- Showcase Motion-Comic Cutscenes ----------------
+
 export const ACT1_INTRO_CUTSCENE: CutsceneDef = {
-  id: "act1-intro",
-  title: "ACT 1 · THE MIDNIGHT HEIST",
-  panels: [
+  id: "act1-opening",
+  shortTabLabel: "1-1 Opening",
+  title: "ACT 1 · THE SUNSEED FESTIVAL HEIST",
+  scenes: [
     {
-      id: "act1-panel-courtyard",
-      sceneKind: "moonlit_courtyard",
-      caption: "MIDNIGHT · CLOCKWORK COURTYARD",
-      dialogue: [
+      id: "scene-festival",
+      imageUrl: IMG_FESTIVAL,
+      caption: "CLOCKWORK SQUARE · THE SUNSEED FESTIVAL",
+      fxOverlay: "lantern_motes",
+      turns: [
         {
           speaker: "narrator",
-          text: "Midnight settles over the overgrown courtyard. Brass gears tick beneath the moss.",
+          text: "Warm lantern light fills Clockwork Square. Mayor Jiji hosts the annual Sunseed Festival beneath the chiming belfry.",
+          camera: { focusX: 0.5, focusY: 0.52, zoom: 1.04, driftX: 0.008, driftZoom: 0.012 },
+          easeMs: 900,
         },
         {
           speaker: "foxy",
-          text: "Hush, Hamsy! The Baron's courier crows just swept past the moonlit wall.",
+          expression: "smirk",
+          text: "Free chestnut tarts, polished brass, and zero crow traps? Feels suspiciously peaceful, Hamsy.",
+          camera: { focusX: 0.25, focusY: 0.48, zoom: 1.56, tiltDeg: -0.8, driftX: 0.005, driftZoom: 0.01 },
+          easeMs: 680,
         },
         {
           speaker: "hamsy",
-          text: "Rivets and acorns... I still say we should have packed a bigger wrench.",
+          expression: "excited",
+          text: "Relax, Foxy! Even my wrench gets a night off—did you see how bright Mayor Jiji's Sunseed Relic is?!",
+          camera: { focusX: 0.43, focusY: 0.62, zoom: 1.62, tiltDeg: 0.8, driftX: 0.004, driftZoom: 0.01 },
+          easeMs: 620,
+        },
+        {
+          speaker: "jiji",
+          expression: "proud",
+          text: "Ho-ho! Welcome, my friends! As long as this Sunseed glows, our clocktowers chime and every gear in town turns!",
+          camera: { focusX: 0.74, focusY: 0.54, zoom: 1.48, driftX: 0.006, driftZoom: 0.01 },
+          easeMs: 700,
         },
       ],
     },
     {
-      id: "act1-panel-reliquary",
-      sceneKind: "heirloom_reliquary",
-      caption: "THE STOLEN HEIRLOOM",
-      dialogue: [
-        {
-          speaker: "narrator",
-          text: "Behind an iron-latticed window, a golden locket gleams on a velvet cushion.",
-        },
-        {
-          speaker: "foxy",
-          text: "There it is — my family's heirloom! Baron Corvus snatched it right out of the clocktower vault.",
-        },
-        {
-          speaker: "hamsy",
-          text: "Guarded by crows, thorns, and far too many gears. So... the usual.",
-        },
-        {
-          speaker: "foxy",
-          text: "We slip inside, spring every trap, and take it back before sunrise.",
-        },
-      ],
-    },
-    {
-      id: "act1-panel-belfry",
-      sceneKind: "corvus_belfry",
-      caption: "THE BARON'S BELFRY",
-      dialogue: [
-        {
-          speaker: "narrator",
-          text: "High in the belfry, a scarlet eye opens beneath a porcelain smile.",
-        },
+      id: "scene-ambush",
+      imageUrl: IMG_AMBUSH,
+      caption: "SUDDENLY · ABOVE THE LANTERN ARCH!",
+      fxOverlay: "sparks_feathers",
+      turns: [
         {
           speaker: "corvus",
-          text: "CAW-HA-HA! Come and fetch it, little thieves! My clockwork courtyard is waiting.",
+          expression: "menacing",
+          text: "CAW-HA-HA! Charming little party, Mayor—I'll be taking that Sunseed for my Grand Belfry!",
+          camera: { focusX: 0.52, focusY: 0.28, zoom: 1.52, tiltDeg: -1.4, driftY: -0.004, driftZoom: 0.014 },
+          easeMs: 420,
+          shake: 11,
+          flash: 0.72,
+          speedLines: true,
+          sfxStamp: {
+            text: "CRASH!!",
+            x: 0.74,
+            y: 0.22,
+            color: "#ffd452",
+            strokeColor: "#1a080c",
+            rotateDeg: 9,
+            scale: 1.05,
+          },
+        },
+        {
+          speaker: "jiji",
+          expression: "shocked",
+          text: "Gasp—the Sunseed Relic! Baron Corvus! Without its light, the whole town will freeze by sunrise!",
+          camera: { focusX: 0.79, focusY: 0.65, zoom: 1.58, tiltDeg: 1.2, driftX: -0.004 },
+          easeMs: 520,
+          shake: 5,
+          sfxStamp: {
+            text: "SNATCH!",
+            x: 0.26,
+            y: 0.24,
+            color: "#ff6b8b",
+            strokeColor: "#140910",
+            rotateDeg: -8,
+            scale: 0.92,
+          },
         },
         {
           speaker: "foxy",
-          text: "You heard the bird, Hamsy. Into the courtyard — and stay sharp.",
+          expression: "determined",
+          text: "Missed his cloak by an inch! Back to work, Hamsy—nobody ruins free tarts on my watch!",
+          camera: { focusX: 0.36, focusY: 0.64, zoom: 1.46, tiltDeg: -0.6, driftX: 0.008 },
+          easeMs: 560,
+          speedLines: true,
+        },
+      ],
+    },
+    {
+      id: "scene-pursuit",
+      imageUrl: IMG_PURSUIT,
+      caption: "COURTYARD PARAPET · THE CHASE BEGINS",
+      fxOverlay: "moon_mist",
+      turns: [
+        {
+          speaker: "hamsy",
+          expression: "determined",
+          text: "Goggles down, wrench tightened, acorn thrusters primed! Ready to crash his belfry?",
+          camera: { focusX: 0.54, focusY: 0.65, zoom: 1.62, tiltDeg: 0.7, driftX: -0.004, driftZoom: 0.01 },
+          easeMs: 620,
+        },
+        {
+          speaker: "foxy",
+          expression: "smirk",
+          text: "You handle the gears and tight vents. I'll handle the heights—and the style.",
+          camera: { focusX: 0.34, focusY: 0.5, zoom: 1.56, tiltDeg: -0.7, driftX: 0.005, driftZoom: 0.01 },
+          easeMs: 600,
+        },
+        {
+          speaker: "narrator",
+          text: "High ahead, Baron Corvus's Clocktower Belfry tolls into the fog. Into the Riveted Courtyard!",
+          camera: { focusX: 0.54, focusY: 0.5, zoom: 1.03, driftX: 0.006, driftZoom: 0.01 },
+          easeMs: 880,
         },
       ],
     },
   ],
 };
 
-export const ACT2_INTRO_CUTSCENE: CutsceneDef = {
-  id: "act2-intro",
-  title: "ACT 2 · INTO THE GEARWORKS",
-  panels: [
+/** Mid-stage in-game cutscene triggered inside Stage 1-1 at the final Block C Courtyard Gatehouse. */
+export const ACT1_MIDSTAGE_BEAT_CUTSCENE: CutsceneDef = {
+  id: "act1-1-gatehouse",
+  shortTabLabel: "1-1 Mid-Stage",
+  title: "IN-GAME BEAT · THE BELFRY GATEHOUSE",
+  scenes: [
     {
-      id: "act2-panel-descent",
-      sceneKind: "gearworks_descent",
-      caption: "BENEATH THE ESTATE",
-      dialogue: [
+      id: "scene-gatehouse-lookout",
+      imageUrl: IMG_PURSUIT,
+      caption: "COURTYARD BLOCK C · BELFRY SPOTTED",
+      fxOverlay: "moon_mist",
+      turns: [
         {
-          speaker: "narrator",
-          text: "Beyond the Belfry Gatehouse, warm brass stairs coil down into the dark.",
+          speaker: "foxy",
+          expression: "smirk",
+          text: "Look up past the parapet—Baron Corvus's belfry bell is already ringing. We're right on his tail!",
+          camera: { focusX: 0.72, focusY: 0.42, zoom: 1.52, driftX: -0.006, driftZoom: 0.01 },
+          easeMs: 620,
+          sfxStamp: {
+            text: "DONG!!",
+            x: 0.78,
+            y: 0.2,
+            color: "#ffd452",
+            strokeColor: "#141016",
+            rotateDeg: 7,
+            scale: 0.94,
+          },
         },
         {
           speaker: "hamsy",
-          text: "Smell that? Burnt axle grease and hot steam — we're right under the estate.",
-        },
-        {
-          speaker: "foxy",
-          text: "Keep your ears sharp. The whole place is ticking.",
-        },
-      ],
-    },
-    {
-      id: "act2-panel-core",
-      sceneKind: "gearworks_core",
-      caption: "THE CLOCKWORK HEART",
-      dialogue: [
-        {
-          speaker: "narrator",
-          text: "Cogs the size of oak trees grind around a glowing Sunseed Core.",
-        },
-        {
-          speaker: "foxy",
-          text: "Whoa... this is where every one of his clockwork dreams gets forged.",
-        },
-        {
-          speaker: "hamsy",
-          text: "Then let's jam the works and grab that Sunseed Core before the Baron notices!",
-        },
-        {
-          speaker: "corvus",
-          text: "Deeper, vermin... my Grand Gearworks has teeth.",
+          expression: "excited",
+          text: "That final brass gate is bolted tight—give me a Fox Toss [E] up to that high vent ledge and I'll pop the lock!",
+          camera: { focusX: 0.48, focusY: 0.64, zoom: 1.58, driftX: -0.005 },
+          easeMs: 560,
         },
       ],
     },
   ],
 };
 
-const CUTSCENES: readonly CutsceneDef[] = [ACT1_INTRO_CUTSCENE, ACT2_INTRO_CUTSCENE];
-
-const STAGE_CUTSCENE_IDS: Record<string, string> = {
-  "act1-1": ACT1_INTRO_CUTSCENE.id,
-  "act2-1": ACT2_INTRO_CUTSCENE.id,
+/** Boss intro in-game cutscene triggered upon entering Stage 1-7. */
+export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
+  id: "act1-7-boss-intro",
+  shortTabLabel: "1-7 Boss Intro",
+  title: "ACT 1 FINALE · AUTOMATON CORVUS MK. I",
+  scenes: [
+    {
+      id: "scene-boss-confront",
+      imageUrl: IMG_AMBUSH,
+      caption: "THE BELFRY SUMMIT · SHOWDOWN",
+      fxOverlay: "sparks_feathers",
+      turns: [
+        {
+          speaker: "corvus",
+          expression: "menacing",
+          text: "CAW-AAWK! You crawled all the way up my tower?! Then witness the Sunseed-powered glory of my Belfry!",
+          camera: { focusX: 0.52, focusY: 0.28, zoom: 1.62, tiltDeg: -1.2, driftZoom: 0.015 },
+          easeMs: 460,
+          shake: 9,
+          flash: 0.55,
+          speedLines: true,
+          sfxStamp: {
+            text: "CAW-AAWK!!",
+            x: 0.24,
+            y: 0.22,
+            color: "#ff5c7c",
+            strokeColor: "#12060a",
+            rotateDeg: -7,
+            scale: 0.96,
+          },
+        },
+        {
+          speaker: "foxy",
+          expression: "determined",
+          text: "Wait a second... hear that metallic clicking? That's not flesh and feathers—he's clockwork!",
+          camera: { focusX: 0.28, focusY: 0.64, zoom: 1.56, driftX: 0.006 },
+          easeMs: 560,
+        },
+        {
+          speaker: "hamsy",
+          expression: "determined",
+          text: "Then he's got rivets I can rattle! Bait him with your Decoy [F] and I'll jam his Strike Valves!",
+          camera: { focusX: 0.57, focusY: 0.7, zoom: 1.6, driftX: -0.005 },
+          easeMs: 540,
+          speedLines: true,
+        },
+      ],
+    },
+  ],
 };
+
+/** Boss defeat in-game cutscene triggered right when Automaton Corvus Mk. I falls. */
+export const ACT1_BOSS_OUTRO_CUTSCENE: CutsceneDef = {
+  id: "act1-7-boss-outro",
+  shortTabLabel: "1-7 Twist",
+  title: "ACT 1 CLEAR · THE GRAMOPHONE TWIST",
+  scenes: [
+    {
+      id: "scene-twist-outro",
+      imageUrl: IMG_PURSUIT,
+      caption: "THE BELFRY FLOOR · A HOLLOW DECOY",
+      fxOverlay: "lantern_motes",
+      turns: [
+        {
+          speaker: "hamsy",
+          expression: "shocked",
+          text: "Whoa—the whole bird was a wind-up gramophone decoy! The real Baron already hauled the Sunseed underground!",
+          camera: { focusX: 0.54, focusY: 0.65, zoom: 1.56, driftX: -0.004 },
+          easeMs: 620,
+          shake: 4,
+        },
+        {
+          speaker: "foxy",
+          expression: "determined",
+          text: "A brass trapdoor beneath the belfry... straight into his Grand Gearworks. Ready for Act 2, partner?",
+          camera: { focusX: 0.44, focusY: 0.54, zoom: 1.18, driftX: 0.006, driftZoom: 0.01 },
+          easeMs: 750,
+        },
+      ],
+    },
+  ],
+};
+
+export const CUTSCENES: readonly CutsceneDef[] = [
+  ACT1_INTRO_CUTSCENE,
+  ACT1_MIDSTAGE_BEAT_CUTSCENE,
+  ACT1_BOSS_INTRO_CUTSCENE,
+  ACT1_BOSS_OUTRO_CUTSCENE,
+];
+
+export const IN_GAME_CUTSCENE_TRIGGERS: readonly InGameCutsceneTrigger[] = [
+  {
+    id: "trig-act1-1-start",
+    stageId: "act1-1",
+    cutsceneId: ACT1_INTRO_CUTSCENE.id,
+    kind: "stage_start",
+  },
+  {
+    id: "trig-act1-1-gatehouse",
+    stageId: "act1-1",
+    cutsceneId: ACT1_MIDSTAGE_BEAT_CUTSCENE.id,
+    kind: "trigger_x",
+    triggerX: 1380,
+  },
+  {
+    id: "trig-act1-7-boss-intro",
+    stageId: "act1-7",
+    cutsceneId: ACT1_BOSS_INTRO_CUTSCENE.id,
+    kind: "stage_start",
+  },
+  {
+    id: "trig-act1-7-boss-outro",
+    stageId: "act1-7",
+    cutsceneId: ACT1_BOSS_OUTRO_CUTSCENE.id,
+    kind: "boss_defeat",
+  },
+];
 
 export function getCutscene(id: string): CutsceneDef | undefined {
   return CUTSCENES.find((def) => def.id === id);
 }
 
-/** Returns the intro cutscene id for stages 1-1 / 2-1 (`act1-1` / `act2-1`). */
+/** Returns the stage-start cutscene id for a stage if one is configured. */
 export function cutsceneForStage(stageId: string): string | null {
-  return STAGE_CUTSCENE_IDS[stageId] ?? STAGE_CUTSCENE_IDS[`act${stageId}`] ?? null;
+  const normalized = stageId.startsWith("act") ? stageId : `act${stageId}`;
+  const trig = IN_GAME_CUTSCENE_TRIGGERS.find(
+    (t) =>
+      t.kind === "stage_start" &&
+      (t.stageId === stageId || t.stageId === normalized),
+  );
+  return trig?.cutsceneId ?? null;
+}
+
+/** Returns matching in-game mid-stage (`trigger_x`) or `boss_defeat` triggers for a stage. */
+export function getInGameTriggersForStage(
+  stageId: string,
+  kind: "trigger_x" | "boss_defeat",
+): InGameCutsceneTrigger[] {
+  const normalized = stageId.startsWith("act") ? stageId : `act${stageId}`;
+  return IN_GAME_CUTSCENE_TRIGGERS.filter(
+    (t) => t.kind === kind && (t.stageId === stageId || t.stageId === normalized),
+  );
+}
+
+// ---------------- On-Model Hi-Bit Portrait Crops ----------------
+
+interface PortraitCrop {
+  imageUrl: string;
+  /** Normalized source rectangle inside the Hi-Bit keyframe image. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  badgeIcon: string;
+  moodLabel: string;
+}
+
+const EXPRESSION_PORTRAITS: Record<
+  Exclude<CutsceneSpeaker, "narrator">,
+  Partial<Record<CutsceneExpression, PortraitCrop>> & { default: PortraitCrop }
+> = {
+  foxy: {
+    default: {
+      imageUrl: IMG_FESTIVAL,
+      x: 0.2,
+      y: 0.3,
+      w: 0.145,
+      h: 0.24,
+      badgeIcon: "✦",
+      moodLabel: "SLY",
+    },
+    smirk: {
+      imageUrl: IMG_FESTIVAL,
+      x: 0.2,
+      y: 0.3,
+      w: 0.145,
+      h: 0.24,
+      badgeIcon: "✦",
+      moodLabel: "SMIRK",
+    },
+    determined: {
+      imageUrl: IMG_AMBUSH,
+      x: 0.22,
+      y: 0.46,
+      w: 0.14,
+      h: 0.23,
+      badgeIcon: "⚡",
+      moodLabel: "FIERCE",
+    },
+  },
+  hamsy: {
+    default: {
+      imageUrl: IMG_FESTIVAL,
+      x: 0.365,
+      y: 0.51,
+      w: 0.14,
+      h: 0.23,
+      badgeIcon: "★",
+      moodLabel: "EXCITED",
+    },
+    excited: {
+      imageUrl: IMG_FESTIVAL,
+      x: 0.365,
+      y: 0.51,
+      w: 0.14,
+      h: 0.23,
+      badgeIcon: "★",
+      moodLabel: "EXCITED",
+    },
+    shocked: {
+      imageUrl: IMG_AMBUSH,
+      x: 0.515,
+      y: 0.59,
+      w: 0.13,
+      h: 0.22,
+      badgeIcon: "!",
+      moodLabel: "SHOCKED",
+    },
+    determined: {
+      imageUrl: IMG_PURSUIT,
+      x: 0.475,
+      y: 0.52,
+      w: 0.135,
+      h: 0.225,
+      badgeIcon: "⚙",
+      moodLabel: "READY",
+    },
+  },
+  jiji: {
+    default: {
+      imageUrl: IMG_FESTIVAL,
+      x: 0.605,
+      y: 0.29,
+      w: 0.19,
+      h: 0.31,
+      badgeIcon: "♪",
+      moodLabel: "PROUD",
+    },
+    proud: {
+      imageUrl: IMG_FESTIVAL,
+      x: 0.605,
+      y: 0.29,
+      w: 0.19,
+      h: 0.31,
+      badgeIcon: "♪",
+      moodLabel: "PROUD",
+    },
+    shocked: {
+      imageUrl: IMG_AMBUSH,
+      x: 0.735,
+      y: 0.47,
+      w: 0.16,
+      h: 0.265,
+      badgeIcon: "!!",
+      moodLabel: "PANIC",
+    },
+  },
+  corvus: {
+    default: {
+      imageUrl: IMG_AMBUSH,
+      x: 0.445,
+      y: 0.04,
+      w: 0.15,
+      h: 0.245,
+      badgeIcon: "☠",
+      moodLabel: "MENACING",
+    },
+    menacing: {
+      imageUrl: IMG_AMBUSH,
+      x: 0.445,
+      y: 0.04,
+      w: 0.15,
+      h: 0.245,
+      badgeIcon: "☠",
+      moodLabel: "MENACING",
+    },
+  },
+};
+
+function getPortraitForTurn(
+  speaker: CutsceneSpeaker,
+  expression?: CutsceneExpression,
+): PortraitCrop | null {
+  if (speaker === "narrator") return null;
+  const table = EXPRESSION_PORTRAITS[speaker];
+  return (expression && table[expression]) || table.default;
 }
 
 // ---------------- Canvas constants & palette ----------------
@@ -169,15 +547,18 @@ export function cutsceneForStage(stageId: string): string | null {
 const W = 960;
 const H = 540;
 
+const FRAME_RECT = { x: 18, y: 50, w: W - 36, h: H - 84 };
+const SKIP_RECT = { x: W - 18 - 96, y: 12, w: 96, h: 28 };
+
 const FONT_STACK = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const font = (weight: number | string, size: number): string =>
   `${weight} ${size}px ${FONT_STACK}`;
 
-const INK = "#0b0f13";
 const BRASS = "#c99238";
 const AMBER = "#ffd452";
-const PARCHMENT = "#f3e4bf";
+const PARCHMENT = "#f5e7c4";
 const MUTED = "#9eb0bc";
+const TYPEWRITER_CPS = 54;
 
 interface Rect {
   x: number;
@@ -186,67 +567,56 @@ interface Rect {
   h: number;
 }
 
-const BUBBLE_FONT = font(700, 13);
-const BUBBLE_LINE_H = 17;
-const BUBBLE_PAD_X = 10;
-const BUBBLE_PAD_TOP = 9;
-const BUBBLE_BADGE_H = 15;
-const BUBBLE_BADGE_GAP = 5;
-const BUBBLE_PAD_BOTTOM = 8;
-const TYPEWRITER_CPS = 56;
-
 const SPEAKER_STYLE: Record<
   CutsceneSpeaker,
-  { label: string; accent: string; badgeText: string }
+  { label: string; accent: string; badgeText: string; bubbleBg: string }
 > = {
-  foxy: { label: "FOXY", accent: "#3cc7b2", badgeText: "#0c1a1b" },
-  hamsy: { label: "HAMSY", accent: "#ffd452", badgeText: "#1a1406" },
-  corvus: { label: "BARON CORVUS", accent: "#ff5c7c", badgeText: "#1a060b" },
-  narrator: { label: "NARRATOR", accent: "#2a2118", badgeText: "#f3e4bf" },
+  foxy: {
+    label: "FOXY",
+    accent: "#3cc7b2",
+    badgeText: "#0a1c1d",
+    bubbleBg: "#f6ebd0",
+  },
+  hamsy: {
+    label: "HAMSY",
+    accent: "#ffd452",
+    badgeText: "#1f1504",
+    bubbleBg: "#fbf0d4",
+  },
+  jiji: {
+    label: "MAYOR JIJI",
+    accent: "#c985e8",
+    badgeText: "#1c0c24",
+    bubbleBg: "#f7ecfa",
+  },
+  corvus: {
+    label: "BARON CORVUS",
+    accent: "#ff5c7c",
+    badgeText: "#1b050a",
+    bubbleBg: "#ffe6dc",
+  },
+  narrator: {
+    label: "STORY",
+    accent: "#2d2218",
+    badgeText: "#f3e4bf",
+    bubbleBg: "#efe0ba",
+  },
 };
 
-const SKIP_RECT: Rect = { x: W - 18 - 96, y: 14, w: 96, h: 28 };
-const TAB_W = 68;
-const TAB_H = 28;
-
-function previewTabRects(): Rect[] {
-  const x2 = SKIP_RECT.x - 10 - TAB_W;
-  const x1 = x2 - 6 - TAB_W;
-  return [
-    { x: x1, y: 14, w: TAB_W, h: TAB_H },
-    { x: x2, y: 14, w: TAB_W, h: TAB_H },
-  ];
-}
-
-function computePanelRects(count: number): Rect[] {
-  const areaX = 16;
-  const areaY = 64;
-  const areaW = W - areaX * 2;
-  const areaH = 426;
-  const gap = 14;
-  const cols = Math.max(1, count);
-  const panelW = (areaW - gap * (cols - 1)) / cols;
-  const rects: Rect[] = [];
-  for (let i = 0; i < cols; i += 1) {
-    rects.push({ x: areaX + i * (panelW + gap), y: areaY, w: panelW, h: areaH });
-  }
-  return rects;
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
 }
 
 function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
+  return clamp(v, 0, 1);
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - clamp01(t), 3);
 }
 
 function pointInRect(x: number, y: number, r: Rect): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-}
-
-function hexAlpha(hex: string, alpha: number): string {
-  const h = hex.replace("#", "");
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function pathRoundRect(
@@ -292,34 +662,109 @@ function wrapText(
   return lines.length > 0 ? lines : [""];
 }
 
-// ---------------- Cutscene stage player ----------------
+// ---------------- Image Cache ----------------
+
+interface LoadedImageEntry {
+  img: HTMLImageElement;
+  loaded: boolean;
+  failed: boolean;
+}
+
+const imageCache = new Map<string, LoadedImageEntry>();
+
+function loadKeyframeImage(url: string): LoadedImageEntry {
+  const existing = imageCache.get(url);
+  if (existing) return existing;
+  const img = new Image();
+  const entry: LoadedImageEntry = { img, loaded: false, failed: false };
+  img.onload = () => {
+    entry.loaded = true;
+  };
+  img.onerror = () => {
+    entry.failed = true;
+  };
+  img.src = url;
+  imageCache.set(url, entry);
+  return entry;
+}
+
+function preloadCutsceneImages(): void {
+  if (typeof Image === "undefined") return;
+  loadKeyframeImage(IMG_FESTIVAL);
+  loadKeyframeImage(IMG_AMBUSH);
+  loadKeyframeImage(IMG_PURSUIT);
+}
+
+// ---------------- Ambient Motion Particles ----------------
+
+interface AmbientMote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  phase: number;
+  tint: string;
+}
+
+function createAmbientMotes(count: number): AmbientMote[] {
+  const out: AmbientMote[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const seed = (i * 9301 + 49297) % 233280;
+    const r1 = seed / 233280;
+    const r2 = ((seed * 7) % 233280) / 233280;
+    const r3 = ((seed * 13) % 233280) / 233280;
+    out.push({
+      x: r1,
+      y: r2,
+      vx: (r3 - 0.5) * 0.035,
+      vy: -0.015 - r2 * 0.025,
+      size: 1.5 + r3 * 2.8,
+      phase: r1 * Math.PI * 2,
+      tint: i % 3 === 0 ? "#ffd452" : i % 3 === 1 ? "#ff8b6a" : "#7ee7d8",
+    });
+  }
+  return out;
+}
+
+// ---------------- Motion-Comic Cutscene Player ----------------
 
 export class CutscenePlayer {
   private overlay: HTMLDivElement | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
-  private pageBg: HTMLCanvasElement | null = null;
 
   private def: CutsceneDef | null = null;
   private preview = false;
   private onComplete: (() => void) | null = null;
   private running = false;
 
-  private panelIndex = 0;
-  private lineIndex = 0;
+  private sceneIndex = 0;
+  private turnIndex = 0;
   private revealChars = 0;
   private totalChars = 0;
-  private currentLines: string[] = [];
-  private bubbleH = 0;
+  private wrappedLines: string[] = [];
 
-  private panelEnteredAt = 0;
-  private lineEnteredAt = 0;
+  // Camera choreography state
+  private fromCam: CameraKeyframe = { focusX: 0.5, focusY: 0.5, zoom: 1.04, tiltDeg: 0 };
+  private toCam: CameraKeyframe = { focusX: 0.5, focusY: 0.5, zoom: 1.04, tiltDeg: 0 };
+  private curCam: CameraKeyframe = { focusX: 0.5, focusY: 0.5, zoom: 1.04, tiltDeg: 0 };
+  private camEaseMs = 650;
+
+  // Scene cross-fade transition state
+  private prevSceneImageUrl: string | null = null;
+  private prevSceneCam: CameraKeyframe | null = null;
+  private sceneEnteredAt = 0;
+  private turnEnteredAt = 0;
   private animTime = 0;
   private lastFrameAt = 0;
   private rafId = 0;
 
+  private readonly motes = createAmbientMotes(28);
+
   constructor() {
     window.addEventListener("keydown", this.handleKeyDown, true);
+    preloadCutsceneImages();
   }
 
   isActive(): boolean {
@@ -332,7 +777,7 @@ export class CutscenePlayer {
 
   play(cutsceneId: string, opts?: CutscenePlayOptions): boolean {
     const def = getCutscene(cutsceneId);
-    if (!def) return false;
+    if (!def || def.scenes.length === 0) return false;
     this.ensureDom();
     if (this.running) this.close(false);
     this.preview = Boolean(opts?.preview);
@@ -355,20 +800,34 @@ export class CutscenePlayer {
     this.overlay = null;
     this.canvas = null;
     this.ctx = null;
-    this.pageBg = null;
   }
 
   private startDef(def: CutsceneDef): void {
     this.def = def;
-    this.panelIndex = 0;
-    this.lineIndex = 0;
-    this.revealChars = 0;
+    for (const s of def.scenes) loadKeyframeImage(s.imageUrl);
+    this.sceneIndex = 0;
+    this.turnIndex = 0;
+    this.prevSceneImageUrl = null;
+    this.prevSceneCam = null;
     this.animTime = 0;
     const now = performance.now();
-    this.panelEnteredAt = now;
-    this.lineEnteredAt = now;
+    this.sceneEnteredAt = now;
+    this.turnEnteredAt = now;
     this.lastFrameAt = now;
-    this.layoutCurrentLine();
+
+    const firstTurn = def.scenes[0]?.turns[0];
+    const startCam = firstTurn
+      ? {
+          focusX: firstTurn.camera.focusX,
+          focusY: firstTurn.camera.focusY,
+          zoom: Math.max(1.0, firstTurn.camera.zoom - 0.08),
+          tiltDeg: 0,
+        }
+      : { focusX: 0.5, focusY: 0.5, zoom: 1.0, tiltDeg: 0 };
+    this.fromCam = { ...startCam };
+    this.curCam = { ...startCam };
+    this.applyCurrentTurn(now, false);
+
     this.running = true;
     if (this.overlay) {
       this.overlay.style.display = "flex";
@@ -376,6 +835,39 @@ export class CutscenePlayer {
     }
     if (!this.rafId) {
       this.rafId = requestAnimationFrame(this.tick);
+    }
+  }
+
+  private applyCurrentTurn(now: number, keepPrevCam: boolean): void {
+    const scene = this.def?.scenes[this.sceneIndex];
+    const turn = scene?.turns[this.turnIndex];
+    if (!scene || !turn) return;
+
+    this.turnEnteredAt = now;
+    this.revealChars = 0;
+    this.camEaseMs = turn.easeMs ?? 650;
+    if (keepPrevCam) {
+      this.fromCam = { ...this.curCam };
+    } else {
+      // Opening of a new scene: start slightly wider for a crisp comic punch-in.
+      this.fromCam = {
+        focusX: clamp(turn.camera.focusX * 0.5 + 0.25, 0.1, 0.9),
+        focusY: clamp(turn.camera.focusY * 0.5 + 0.25, 0.1, 0.9),
+        zoom: Math.max(1.0, turn.camera.zoom - 0.12),
+        tiltDeg: 0,
+      };
+      this.curCam = { ...this.fromCam };
+    }
+    this.toCam = { ...turn.camera };
+
+    // Layout wrapped dialogue text
+    const ctx = this.ctx;
+    if (ctx) {
+      const hasPortrait = turn.speaker !== "narrator";
+      const textMaxW = FRAME_RECT.w - 36 - (hasPortrait ? 108 : 24) - 44;
+      ctx.font = font(700, 14);
+      this.wrappedLines = wrapText(ctx, turn.text, textMaxW);
+      this.totalChars = this.wrappedLines.reduce((acc, l) => acc + l.length, 0);
     }
   }
 
@@ -395,38 +887,6 @@ export class CutscenePlayer {
     if (completed && cb) cb();
   }
 
-  private switchTo(def: CutsceneDef): void {
-    this.onComplete = null;
-    this.startDef(def);
-  }
-
-  private panelRects(): Rect[] {
-    return computePanelRects(this.def?.panels.length ?? 1);
-  }
-
-  private layoutCurrentLine(): void {
-    const def = this.def;
-    const ctx = this.ctx;
-    if (!def || !ctx) return;
-    const panel = def.panels[this.panelIndex];
-    const line = panel?.dialogue[this.lineIndex];
-    if (!panel || !line) return;
-    const rects = this.panelRects();
-    const rect = rects[this.panelIndex];
-    const sceneW = rect.w - 16;
-    const boxW = sceneW - 20;
-    ctx.font = BUBBLE_FONT;
-    const lines = wrapText(ctx, line.text, boxW - BUBBLE_PAD_X * 2 - 12);
-    this.currentLines = lines;
-    this.totalChars = lines.reduce((sum, l) => sum + l.length, 0);
-    this.bubbleH =
-      BUBBLE_PAD_TOP +
-      BUBBLE_BADGE_H +
-      BUBBLE_BADGE_GAP +
-      lines.length * BUBBLE_LINE_H +
-      BUBBLE_PAD_BOTTOM;
-  }
-
   private advance(): void {
     const def = this.def;
     if (!def || !this.running) return;
@@ -434,520 +894,652 @@ export class CutscenePlayer {
       this.revealChars = this.totalChars;
       return;
     }
-    const panel = def.panels[this.panelIndex];
-    if (!panel) return;
-    if (this.lineIndex + 1 < panel.dialogue.length) {
-      this.lineIndex += 1;
-    } else if (this.panelIndex + 1 < def.panels.length) {
-      this.panelIndex += 1;
-      this.lineIndex = 0;
-      this.panelEnteredAt = performance.now();
+    const scene = def.scenes[this.sceneIndex];
+    if (!scene) return;
+    const now = performance.now();
+    if (this.turnIndex + 1 < scene.turns.length) {
+      this.turnIndex += 1;
+      this.applyCurrentTurn(now, true);
+    } else if (this.sceneIndex + 1 < def.scenes.length) {
+      this.prevSceneImageUrl = scene.imageUrl;
+      this.prevSceneCam = { ...this.curCam };
+      this.sceneIndex += 1;
+      this.turnIndex = 0;
+      this.sceneEnteredAt = now;
+      this.applyCurrentTurn(now, false);
     } else {
       this.close(true);
-      return;
     }
-    this.revealChars = 0;
-    this.lineEnteredAt = performance.now();
-    this.layoutCurrentLine();
   }
 
   private isLastTurn(): boolean {
     const def = this.def;
-    if (!def) return false;
-    const panel = def.panels[this.panelIndex];
-    if (!panel) return false;
+    if (!def) return true;
+    const scene = def.scenes[this.sceneIndex];
     return (
-      this.panelIndex === def.panels.length - 1 &&
-      this.lineIndex === panel.dialogue.length - 1
+      this.sceneIndex === def.scenes.length - 1 &&
+      Boolean(scene) &&
+      this.turnIndex === scene.turns.length - 1
     );
   }
 
-  private handleKeyDown = (e: KeyboardEvent): void => {
-    if (!this.running) return;
-    if (e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter") {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (!e.repeat) this.advance();
-      return;
+  private previewTabs(): Array<{ def: CutsceneDef; rect: Rect }> {
+    if (!this.preview) return [];
+    const tabW = 96;
+    const tabH = 26;
+    const gap = 6;
+    const list = CUTSCENES;
+    let rightEdge = SKIP_RECT.x - 10;
+    const out: Array<{ def: CutsceneDef; rect: Rect }> = [];
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const x = rightEdge - tabW;
+      out.unshift({ def: list[i], rect: { x, y: 13, w: tabW, h: tabH } });
+      rightEdge = x - gap;
     }
+    return out;
+  }
+
+  private ensureDom(): void {
+    if (this.overlay && this.canvas && this.ctx) return;
+
+    const overlay = document.createElement("div");
+    overlay.id = "cutscene-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "Motion-comic story cutscene");
+    overlay.setAttribute("aria-hidden", "true");
+    Object.assign(overlay.style, {
+      position: "fixed",
+      inset: "0",
+      zIndex: "60",
+      display: "none",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: "12px",
+      background: "rgba(5, 9, 13, 0.94)",
+      backdropFilter: "blur(6px)",
+      userSelect: "none",
+      touchAction: "manipulation",
+      cursor: "pointer",
+    });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    Object.assign(canvas.style, {
+      width: "min(96vw, 1080px)",
+      maxHeight: "92vh",
+      aspectRatio: "16 / 9",
+      display: "block",
+      borderRadius: "10px",
+      boxShadow: "0 20px 60px rgba(0, 0, 0, 0.85)",
+    });
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    canvas.addEventListener("pointerdown", this.handlePointerDown);
+    overlay.addEventListener("pointerdown", (e) => {
+      if (e.target === overlay && this.running) {
+        e.preventDefault();
+        this.advance();
+      }
+    });
+
+    overlay.appendChild(canvas);
+    document.body.appendChild(overlay);
+    this.overlay = overlay;
+    this.canvas = canvas;
+    this.ctx = ctx;
+  }
+
+  private readonly handleKeyDown = (e: KeyboardEvent): void => {
+    if (!this.running) return;
     if (e.code === "Escape") {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (!e.repeat) this.skip();
-      return;
-    }
-    if (this.preview && (e.code === "Digit1" || e.code === "Digit2")) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (!e.repeat) {
-        const target = CUTSCENES[e.code === "Digit1" ? 0 : 1];
-        if (target) this.switchTo(target);
-      }
-    }
-  };
-
-  private handlePointerDown = (e: PointerEvent): void => {
-    if (!this.running || !this.canvas || !this.overlay) return;
-    e.preventDefault();
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      this.advance();
-      return;
-    }
-    const x = ((e.clientX - rect.left) * W) / rect.width;
-    const y = ((e.clientY - rect.top) * H) / rect.height;
-    const insideCanvas =
-      x >= 0 && x <= W && y >= 0 && y <= H && e.target === this.canvas;
-
-    if (insideCanvas && pointInRect(x, y, SKIP_RECT)) {
       this.skip();
       return;
     }
-    if (this.preview && insideCanvas) {
-      const tabs = previewTabRects();
-      for (let i = 0; i < tabs.length; i += 1) {
-        if (pointInRect(x, y, tabs[i])) {
-          const target = CUTSCENES[i];
-          if (target) this.switchTo(target);
-          return;
+    if (
+      e.code === "Space" ||
+      e.code === "Enter" ||
+      e.code === "ArrowRight" ||
+      e.code === "KeyE" ||
+      e.code === "KeyF"
+    ) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) this.advance();
+    }
+  };
+
+  private readonly handlePointerDown = (e: PointerEvent): void => {
+    if (!this.running || !this.canvas) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const bounds = this.canvas.getBoundingClientRect();
+    const cx = ((e.clientX - bounds.left) / bounds.width) * W;
+    const cy = ((e.clientY - bounds.top) / bounds.height) * H;
+
+    if (pointInRect(cx, cy, SKIP_RECT)) {
+      this.skip();
+      return;
+    }
+    for (const tab of this.previewTabs()) {
+      if (pointInRect(cx, cy, tab.rect)) {
+        if (this.def?.id !== tab.def.id) {
+          this.onComplete = null;
+          this.startDef(tab.def);
         }
+        return;
       }
     }
     this.advance();
   };
 
-  private ensureDom(): void {
-    if (this.overlay) return;
-    const overlay = document.createElement("div");
-    overlay.id = "cutscene-overlay";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", "Comic cutscene");
-    overlay.setAttribute("aria-hidden", "true");
-    overlay.style.position = "fixed";
-    overlay.style.inset = "0";
-    overlay.style.zIndex = "120";
-    overlay.style.display = "none";
-    overlay.style.alignItems = "center";
-    overlay.style.justifyContent = "center";
-    overlay.style.background =
-      "radial-gradient(circle at 50% 40%, #13202a 0%, #070b0f 72%)";
-    overlay.style.touchAction = "none";
-    overlay.style.userSelect = "none";
-
-    const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    canvas.style.width = "min(100vw, calc(100dvh * 16 / 9))";
-    canvas.style.maxWidth = "960px";
-    canvas.style.height = "auto";
-    canvas.style.aspectRatio = "16 / 9";
-    canvas.style.maxHeight = "100dvh";
-    canvas.style.display = "block";
-    canvas.style.imageRendering = "pixelated";
-    canvas.style.boxShadow = "0 24px 80px rgba(0, 0, 0, 0.85)";
-    canvas.style.cursor = "pointer";
-    canvas.style.touchAction = "none";
-
-    overlay.appendChild(canvas);
-    document.body.appendChild(overlay);
-    overlay.addEventListener("pointerdown", this.handlePointerDown);
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("2D canvas unavailable for cutscene overlay");
-    ctx.imageSmoothingEnabled = false;
-
-    this.overlay = overlay;
-    this.canvas = canvas;
-    this.ctx = ctx;
-    this.pageBg = buildPageBackground();
-  }
-
-  private tick = (now: number): void => {
-    this.rafId = 0;
-    if (!this.running) return;
+  private readonly tick = (now: number): void => {
+    if (!this.running) {
+      this.rafId = 0;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0, (now - this.lastFrameAt) / 1000));
     this.lastFrameAt = now;
     this.animTime += dt;
+
     if (this.revealChars < this.totalChars) {
-      this.revealChars = Math.min(this.totalChars, this.revealChars + dt * TYPEWRITER_CPS);
+      this.revealChars = Math.min(
+        this.totalChars,
+        this.revealChars + TYPEWRITER_CPS * dt,
+      );
     }
-    this.draw(now);
-    if (this.running) {
-      this.rafId = requestAnimationFrame(this.tick);
-    }
+
+    // Update smooth pan/zoom camera + subtle living drift
+    const turnAgeMs = Math.max(0, now - this.turnEnteredAt);
+    const turnAgeSec = turnAgeMs / 1000;
+    const p = easeOutCubic(turnAgeMs / Math.max(1, this.camEaseMs));
+    const driftX = (this.toCam.driftX ?? 0) * Math.min(turnAgeSec, 4.5);
+    const driftY = (this.toCam.driftY ?? 0) * Math.min(turnAgeSec, 4.5);
+    const driftZoom = (this.toCam.driftZoom ?? 0) * Math.min(turnAgeSec, 4.5);
+
+    this.curCam = {
+      focusX:
+        this.fromCam.focusX + (this.toCam.focusX - this.fromCam.focusX) * p + driftX,
+      focusY:
+        this.fromCam.focusY + (this.toCam.focusY - this.fromCam.focusY) * p + driftY,
+      zoom:
+        this.fromCam.zoom + (this.toCam.zoom - this.fromCam.zoom) * p + driftZoom,
+      tiltDeg:
+        (this.fromCam.tiltDeg ?? 0) +
+        ((this.toCam.tiltDeg ?? 0) - (this.fromCam.tiltDeg ?? 0)) * p,
+    };
+
+    this.render(now);
+    this.rafId = requestAnimationFrame(this.tick);
   };
 
-  private draw(now: number): void {
+  private render(now: number): void {
     const ctx = this.ctx;
     const def = this.def;
     if (!ctx || !def) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    if (this.pageBg) {
-      ctx.drawImage(this.pageBg, 0, 0);
+    const scene = def.scenes[this.sceneIndex];
+    const turn = scene?.turns[this.turnIndex];
+    if (!scene || !turn) return;
+
+    // 1. Dark comic-page matte backdrop
+    ctx.fillStyle = "#080e14";
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Top Header Bar (Title, preview tabs, SKIP)
+    this.drawHeader(ctx, def);
+
+    // 3. Full-bleed Motion-Comic Frame with smooth pan/zoom, shake, flash, speed-lines
+    const turnAgeMs = Math.max(0, now - this.turnEnteredAt);
+    const shakeDecay = turn.shake
+      ? Math.max(0, 1 - turnAgeMs / 420) * turn.shake
+      : 0;
+    const shakeX = shakeDecay > 0.1 ? Math.sin(now * 0.085) * shakeDecay : 0;
+    const shakeY = shakeDecay > 0.1 ? Math.cos(now * 0.11) * shakeDecay * 0.7 : 0;
+
+    // Parchment comic frame mat
+    ctx.save();
+    ctx.fillStyle = "#141d24";
+    ctx.fillRect(FRAME_RECT.x - 4, FRAME_RECT.y - 4, FRAME_RECT.w + 8, FRAME_RECT.h + 8);
+    ctx.strokeStyle = BRASS;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(FRAME_RECT.x - 4, FRAME_RECT.y - 4, FRAME_RECT.w + 8, FRAME_RECT.h + 8);
+
+    // Clip to inner comic frame
+    ctx.beginPath();
+    ctx.rect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
+    ctx.clip();
+
+    // Draw outgoing scene during 320ms cross-fade
+    const sceneAgeMs = Math.max(0, now - this.sceneEnteredAt);
+    const fadeT = clamp01(sceneAgeMs / 320);
+    if (this.prevSceneImageUrl && this.prevSceneCam && fadeT < 1) {
+      this.drawKeyframeWithCamera(
+        ctx,
+        this.prevSceneImageUrl,
+        this.prevSceneCam,
+        0,
+        0,
+        1,
+      );
+      this.drawKeyframeWithCamera(
+        ctx,
+        scene.imageUrl,
+        this.curCam,
+        shakeX,
+        shakeY,
+        fadeT,
+      );
     } else {
-      ctx.fillStyle = "#080d12";
-      ctx.fillRect(0, 0, W, H);
+      this.drawKeyframeWithCamera(
+        ctx,
+        scene.imageUrl,
+        this.curCam,
+        shakeX,
+        shakeY,
+        1,
+      );
     }
 
-    this.drawHeader(ctx, def);
-    const rects = computePanelRects(def.panels.length);
-    for (let i = 0; i < def.panels.length; i += 1) {
-      if (i === this.panelIndex) continue;
-      this.drawPanel(ctx, def.panels[i], rects[i], i, false, now);
+    // Ambient live particles over artwork (lantern motes, sparks/feathers, night mist)
+    if (scene.fxOverlay) {
+      this.drawAmbientOverlay(ctx, scene.fxOverlay);
     }
-    const activePanel = def.panels[this.panelIndex];
-    const activeRect = rects[this.panelIndex];
-    if (activePanel && activeRect) {
-      this.drawPanel(ctx, activePanel, activeRect, this.panelIndex, true, now);
+
+    // Comic radial action speed-lines on dramatic beats
+    if (turn.speedLines) {
+      this.drawSpeedLines(ctx, now);
     }
-    this.drawFooter(ctx, def);
+
+    // Subtle cinematic vignette (keeps bottom dialogue readable)
+    const vig = ctx.createLinearGradient(
+      0,
+      FRAME_RECT.y + FRAME_RECT.h * 0.45,
+      0,
+      FRAME_RECT.y + FRAME_RECT.h,
+    );
+    vig.addColorStop(0, "rgba(7, 11, 16, 0)");
+    vig.addColorStop(0.62, "rgba(7, 11, 16, 0.35)");
+    vig.addColorStop(1, "rgba(7, 11, 16, 0.86)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
+
+    // Impact flash
+    if (turn.flash && turnAgeMs < 280) {
+      const a = turn.flash * (1 - turnAgeMs / 280);
+      ctx.fillStyle = `rgba(255, 245, 214, ${a.toFixed(3)})`;
+      ctx.fillRect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
+    }
+
+    // Scene location caption (top-left parchment box)
+    if (scene.caption) {
+      this.drawCaption(ctx, scene.caption);
+    }
+
+    // Scene progress badge (top-right inside frame)
+    this.drawSceneBadge(ctx, def);
+
+    // Pop-in Comic SFX Stamp ("CRASH!!", "SNATCH!", "DONG!!")
+    if (turn.sfxStamp) {
+      this.drawSfxStamp(ctx, turn.sfxStamp, turnAgeMs);
+    }
+
+    // Dialogue strip + on-model expression portrait
+    this.drawDialogueStrip(ctx, turn, now);
+
+    ctx.restore();
+
+    // Inner ink outline around comic panel
+    ctx.strokeStyle = "#090c10";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
+
+    // Footer controls hint + turn dots
+    this.drawFooter(ctx, def, scene);
   }
 
-  private drawHeader(ctx: CanvasRenderingContext2D, def: CutsceneDef): void {
-    // Small rotating brass gear emblem
-    drawGear(ctx, 27, 30, 10, 8, this.animTime * 0.5, "#b57d2c", "#ffd452", 1.5, "#1a120a");
+  private drawKeyframeWithCamera(
+    ctx: CanvasRenderingContext2D,
+    imageUrl: string,
+    cam: CameraKeyframe,
+    shakeX: number,
+    shakeY: number,
+    alpha: number,
+  ): void {
+    const entry = loadKeyframeImage(imageUrl);
+    ctx.save();
+    ctx.globalAlpha = alpha;
 
-    ctx.textBaseline = "alphabetic";
-    ctx.textAlign = "left";
-    ctx.font = font(700, 9);
-    ctx.fillStyle = MUTED;
-    ctx.fillText("HAMSY & FOXY · COMIC CUTSCENE", 44, 16);
+    if (!entry.loaded || entry.img.naturalWidth === 0) {
+      const g = ctx.createLinearGradient(0, FRAME_RECT.y, 0, FRAME_RECT.y + FRAME_RECT.h);
+      g.addColorStop(0, "#122430");
+      g.addColorStop(1, "#0a131a");
+      ctx.fillStyle = g;
+      ctx.fillRect(FRAME_RECT.x, FRAME_RECT.y, FRAME_RECT.w, FRAME_RECT.h);
+      ctx.restore();
+      return;
+    }
 
-    ctx.font = font(800, 21);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-    ctx.fillText(def.title, 46, 42);
-    ctx.fillStyle = AMBER;
-    ctx.fillText(def.title, 44, 40);
+    const iw = entry.img.naturalWidth;
+    const ih = entry.img.naturalHeight;
+    const zoom = Math.max(1.0, cam.zoom);
 
-    // Divider under header
-    ctx.strokeStyle = "rgba(201, 146, 56, 0.35)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(16, 54.5);
-    ctx.lineTo(W - 16, 54.5);
-    ctx.stroke();
+    // Compute cover dimensions so image always fills FRAME_RECT with zero black bars
+    const baseScale = Math.max(FRAME_RECT.w / iw, FRAME_RECT.h / ih);
+    const drawW = iw * baseScale * zoom;
+    const drawH = ih * baseScale * zoom;
 
-    if (this.preview) {
-      const tabs = previewTabRects();
-      const labels = ["ACT 1", "ACT 2"];
-      for (let i = 0; i < tabs.length; i += 1) {
-        const tab = tabs[i];
-        const active = CUTSCENES[i]?.id === def.id;
-        ctx.fillStyle = active ? "#2a2f35" : "#141a20";
-        pathRoundRect(ctx, tab.x, tab.y, tab.w, tab.h, 6);
+    const targetOffsetX = FRAME_RECT.w * 0.5 - cam.focusX * drawW;
+    const targetOffsetY = FRAME_RECT.h * 0.48 - cam.focusY * drawH;
+
+    // Clamp inside image bounds so we never expose blank edges while panning
+    const clampedX = clamp(targetOffsetX, FRAME_RECT.w - drawW, 0);
+    const clampedY = clamp(targetOffsetY, FRAME_RECT.h - drawH, 0);
+
+    const cx = FRAME_RECT.x + FRAME_RECT.w * 0.5;
+    const cy = FRAME_RECT.y + FRAME_RECT.h * 0.5;
+    if (cam.tiltDeg && Math.abs(cam.tiltDeg) > 0.05) {
+      ctx.translate(cx, cy);
+      ctx.rotate((cam.tiltDeg * Math.PI) / 180);
+      // Slight 1.03 safety scale so tilt never exposes corners
+      ctx.scale(1.03, 1.03);
+      ctx.translate(-cx, -cy);
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      entry.img,
+      FRAME_RECT.x + clampedX + shakeX,
+      FRAME_RECT.y + clampedY + shakeY,
+      drawW,
+      drawH,
+    );
+    ctx.restore();
+  }
+
+  private drawAmbientOverlay(
+    ctx: CanvasRenderingContext2D,
+    kind: CutsceneFxOverlay,
+  ): void {
+    ctx.save();
+    for (const m of this.motes) {
+      const t = this.animTime;
+      const speedMult = kind === "sparks_feathers" ? 2.4 : kind === "moon_mist" ? 0.65 : 1.0;
+      const px =
+        FRAME_RECT.x +
+        ((((m.x + m.vx * t * speedMult) % 1) + 1) % 1) * FRAME_RECT.w;
+      const py =
+        FRAME_RECT.y +
+        ((((m.y + m.vy * t * speedMult) % 1) + 1) % 1) * FRAME_RECT.h;
+      const twinkle = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.8 + m.phase));
+
+      if (kind === "sparks_feathers") {
+        ctx.fillStyle = m.phase > 3.2 ? "#ff5c7c" : "#ffd452";
+        ctx.globalAlpha = twinkle * 0.78;
+        ctx.beginPath();
+        ctx.ellipse(px, py, m.size * 1.4, m.size * 0.6, t * 2 + m.phase, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = active ? AMBER : "#4a5a66";
-        ctx.lineWidth = active ? 2 : 1.5;
-        ctx.stroke();
-        ctx.font = font(700, 11);
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = active ? AMBER : MUTED;
-        ctx.fillText(labels[i] ?? "", tab.x + tab.w / 2, tab.y + tab.h / 2 + 0.5);
+      } else if (kind === "moon_mist") {
+        ctx.fillStyle = "#8fd4dc";
+        ctx.globalAlpha = twinkle * 0.16;
+        ctx.beginPath();
+        ctx.arc(px, py, m.size * 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = m.tint;
+        ctx.globalAlpha = twinkle * 0.62;
+        ctx.beginPath();
+        ctx.arc(px, py, m.size, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
-
-    // Skip button
-    ctx.fillStyle = "#201419";
-    pathRoundRect(ctx, SKIP_RECT.x, SKIP_RECT.y, SKIP_RECT.w, SKIP_RECT.h, 6);
-    ctx.fill();
-    ctx.strokeStyle = "#ff7b54";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.font = font(700, 11);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#ffe6d6";
-    ctx.fillText("Skip [Esc]", SKIP_RECT.x + SKIP_RECT.w / 2, SKIP_RECT.y + SKIP_RECT.h / 2 + 0.5);
-
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
+    ctx.restore();
   }
 
-  private drawFooter(ctx: CanvasRenderingContext2D, def: CutsceneDef): void {
-    ctx.strokeStyle = "rgba(201, 146, 56, 0.32)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(16, 494.5);
-    ctx.lineTo(W - 16, 494.5);
-    ctx.stroke();
-
-    const panel = def.panels[this.panelIndex];
-    const turns = panel?.dialogue.length ?? 1;
-    ctx.textBaseline = "alphabetic";
-    ctx.textAlign = "left";
-    ctx.font = font(700, 12);
-    ctx.fillStyle = "#e8dcc0";
-    const progress = `PANEL ${this.panelIndex + 1}/${def.panels.length}  ·  TURN ${this.lineIndex + 1}/${turns}`;
-    ctx.fillText(progress, 18, 519);
-
-    ctx.textAlign = "right";
-    ctx.font = font(700, 11);
-    const actionLabel = this.isLastTurn() ? "Finish" : "Next";
-    ctx.fillStyle = MUTED;
-    const hint = `[Space / Enter / Click / Tap] ${actionLabel}   ·   [Esc] Skip`;
-    ctx.fillText(hint, W - 18, 519);
-    ctx.textAlign = "left";
-  }
-
-  private drawPanel(
-    ctx: CanvasRenderingContext2D,
-    panel: CutscenePanel,
-    rect: Rect,
-    index: number,
-    active: boolean,
-    now: number,
-  ): void {
-    const cx = rect.x + rect.w / 2;
-    const cy = rect.y + rect.h / 2;
-    let scale = active ? 1.014 + Math.sin(this.animTime * 2.6) * 0.003 : 0.992;
-    if (active) {
-      const enter = clamp01((now - this.panelEnteredAt) / 380);
-      const ease = 1 - Math.pow(1 - enter, 3);
-      scale += (1 - ease) * 0.02;
-    }
-
+  private drawSpeedLines(ctx: CanvasRenderingContext2D, now: number): void {
+    const cx = FRAME_RECT.x + FRAME_RECT.w * 0.5;
+    const cy = FRAME_RECT.y + FRAME_RECT.h * 0.42;
+    const outerR = Math.hypot(FRAME_RECT.w, FRAME_RECT.h) * 0.62;
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.02);
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(scale, scale);
-    ctx.translate(-cx, -cy);
-
-    if (active) {
-      ctx.save();
-      ctx.shadowColor = "rgba(255, 200, 90, 0.6)";
-      ctx.shadowBlur = 18;
-      ctx.fillStyle = BRASS;
-      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      ctx.restore();
-    }
-
-    // Outer dark ink frame + brass border
-    ctx.fillStyle = "#0d0a09";
-    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-    ctx.strokeStyle = active ? AMBER : "#8a6a3a";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(rect.x + 1.5, rect.y + 1.5, rect.w - 3, rect.h - 3);
-
-    // Warm parchment mat
-    ctx.fillStyle = active ? "#ecd8ab" : "#b7a075";
-    ctx.fillRect(rect.x + 4, rect.y + 4, rect.w - 8, rect.h - 8);
-
-    const scene: Rect = {
-      x: rect.x + 8,
-      y: rect.y + 8,
-      w: rect.w - 16,
-      h: rect.h - 16,
-    };
-
-    // Procedural scene, clipped to the panel interior
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(scene.x, scene.y, scene.w, scene.h);
-    ctx.clip();
-    ctx.save();
-    ctx.translate(scene.x, scene.y);
-    drawScene(ctx, panel.sceneKind, scene.w, scene.h, this.animTime + index * 1.7);
-    ctx.restore();
-    if (!active) {
-      ctx.fillStyle =
-        index < this.panelIndex ? "rgba(7, 11, 15, 0.4)" : "rgba(7, 11, 15, 0.52)";
-      ctx.fillRect(scene.x, scene.y, scene.w, scene.h);
-    }
-    ctx.restore();
-
-    // Inner ink line around scene
-    ctx.strokeStyle = "#141016";
+    ctx.strokeStyle = `rgba(255, 240, 200, ${(0.22 + pulse * 0.14).toFixed(3)})`;
     ctx.lineWidth = 2;
-    ctx.strokeRect(scene.x + 1, scene.y + 1, scene.w - 2, scene.h - 2);
-
-    // Parchment mat corner rivets
-    ctx.fillStyle = active ? BRASS : "#7a6238";
-    const rivet = 1.6;
-    for (const [rx, ry] of [
-      [rect.x + 6, rect.y + 6],
-      [rect.x + rect.w - 6, rect.y + 6],
-      [rect.x + 6, rect.y + rect.h - 6],
-      [rect.x + rect.w - 6, rect.y + rect.h - 6],
-    ] as const) {
+    const rays = 34;
+    for (let i = 0; i < rays; i += 1) {
+      const a = (i / rays) * Math.PI * 2 + Math.sin(i * 19.3) * 0.04;
+      const innerR = outerR * (0.56 + ((i * 37) % 10) * 0.022);
       ctx.beginPath();
-      ctx.arc(rx, ry, rivet, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    if (panel.caption) {
-      this.drawCaption(ctx, panel.caption, scene, active);
-    }
-    this.drawPanelNumber(ctx, index + 1, scene, active);
-
-    if (active) {
-      this.drawSpeechBubble(ctx, panel, scene, now);
+      ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+      ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+      ctx.stroke();
     }
     ctx.restore();
   }
 
-  private drawCaption(
-    ctx: CanvasRenderingContext2D,
-    caption: string,
-    scene: Rect,
-    active: boolean,
-  ): void {
-    ctx.font = font(700, 9);
-    const maxW = scene.w - 14 - 26;
-    const lines = wrapText(ctx, caption, maxW);
-    let maxLine = 0;
-    for (const l of lines) maxLine = Math.max(maxLine, ctx.measureText(l).width);
-    const w = Math.min(maxW, maxLine) + 14;
-    const h = lines.length * 11 + 8;
-    const x = scene.x + 7;
-    const y = scene.y + 7;
-
-    ctx.fillStyle = "rgba(8, 10, 12, 0.45)";
-    ctx.fillRect(x + 2, y + 2, w, h);
-    ctx.fillStyle = active ? "#f0dfb6" : "#c9b78e";
-    ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = active ? BRASS : "#806432";
-    ctx.fillRect(x, y, 3, h);
-    ctx.strokeStyle = "#141016";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
-
-    ctx.fillStyle = "#1c1712";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-    for (let i = 0; i < lines.length; i += 1) {
-      ctx.fillText(lines[i] ?? "", x + 8, y + 13 + i * 11);
-    }
-  }
-
-  private drawPanelNumber(
-    ctx: CanvasRenderingContext2D,
-    n: number,
-    scene: Rect,
-    active: boolean,
-  ): void {
-    const cx = scene.x + scene.w - 17;
-    const cy = scene.y + 17;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
-    ctx.fillStyle = active ? AMBER : "#1a2229";
-    ctx.fill();
-    ctx.strokeStyle = active ? "#141016" : BRASS;
-    ctx.lineWidth = 2;
-    ctx.stroke();
+  private drawCaption(ctx: CanvasRenderingContext2D, caption: string): void {
+    ctx.save();
     ctx.font = font(800, 11);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = active ? "#141016" : "#e8d8b6";
-    ctx.fillText(String(n), cx, cy + 0.5);
+    const w = ctx.measureText(caption).width + 22;
+    const h = 24;
+    const x = FRAME_RECT.x + 12;
+    const y = FRAME_RECT.y + 12;
+
+    ctx.fillStyle = "rgba(8, 10, 14, 0.58)";
+    ctx.fillRect(x + 3, y + 3, w, h);
+    ctx.fillStyle = PARCHMENT;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = BRASS;
+    ctx.fillRect(x, y, 4, h);
+    ctx.strokeStyle = "#120e0b";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+
+    ctx.fillStyle = "#1c150e";
     ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
+    ctx.textBaseline = "middle";
+    ctx.fillText(caption, x + 12, y + h / 2 + 0.5);
+    ctx.restore();
   }
 
-  private drawSpeechBubble(
-    ctx: CanvasRenderingContext2D,
-    panel: CutscenePanel,
-    scene: Rect,
-    now: number,
-  ): void {
-    const line = panel.dialogue[this.lineIndex];
-    if (!line) return;
-    const style = SPEAKER_STYLE[line.speaker];
-    const lines = this.currentLines;
-    const bubbleH = this.bubbleH;
-    const bx = scene.x + 10;
-    const bw = scene.w - 20;
-    const by = scene.y + scene.h - 14 - bubbleH;
+  private drawSceneBadge(ctx: CanvasRenderingContext2D, def: CutsceneDef): void {
+    const text = `SCENE ${this.sceneIndex + 1}/${def.scenes.length}`;
+    ctx.save();
+    ctx.font = font(800, 10);
+    const w = ctx.measureText(text).width + 18;
+    const h = 22;
+    const x = FRAME_RECT.x + FRAME_RECT.w - w - 12;
+    const y = FRAME_RECT.y + 12;
+    ctx.fillStyle = "rgba(10, 16, 22, 0.82)";
+    pathRoundRect(ctx, x, y, w, h, 4);
+    ctx.fill();
+    ctx.strokeStyle = BRASS;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = AMBER;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+    ctx.restore();
+  }
 
-    const age = clamp01((now - this.lineEnteredAt) / 140);
-    const popScale = 0.94 + 0.06 * (1 - Math.pow(1 - age, 3));
+  private drawSfxStamp(
+    ctx: CanvasRenderingContext2D,
+    stamp: ComicSfxStamp,
+    turnAgeMs: number,
+  ): void {
+    const pop = clamp01(turnAgeMs / 170);
+    // Slight comic overshoot spring
+    const spring = pop < 1 ? 0.4 + 0.72 * Math.sin(pop * Math.PI * 0.72) : 1.0;
+    const x = FRAME_RECT.x + FRAME_RECT.w * stamp.x;
+    const y = FRAME_RECT.y + FRAME_RECT.h * stamp.y;
 
     ctx.save();
-    ctx.translate(bx + bw / 2, by + bubbleH);
+    ctx.translate(x, y);
+    ctx.rotate((stamp.rotateDeg * Math.PI) / 180);
+    const s = (stamp.scale ?? 1) * spring;
+    ctx.scale(s, s);
+
+    ctx.font = font(900, 32);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = stamp.strokeColor ?? "#120a0d";
+    ctx.strokeText(stamp.text, 0, 0);
+    ctx.fillStyle = stamp.color;
+    ctx.fillText(stamp.text, 0, 0);
+    ctx.restore();
+  }
+
+  private drawDialogueStrip(
+    ctx: CanvasRenderingContext2D,
+    turn: CutsceneTurn,
+    now: number,
+  ): void {
+    const style = SPEAKER_STYLE[turn.speaker];
+    const portrait = getPortraitForTurn(turn.speaker, turn.expression);
+    const pad = 14;
+    const boxH = 104;
+    const boxW = FRAME_RECT.w - pad * 2;
+    const bx = FRAME_RECT.x + pad;
+    const by = FRAME_RECT.y + FRAME_RECT.h - boxH - 12;
+
+    const age = clamp01((now - this.turnEnteredAt) / 160);
+    const popScale = 0.96 + 0.04 * easeOutCubic(age);
+
+    ctx.save();
+    ctx.translate(bx + boxW / 2, by + boxH);
     ctx.scale(popScale, popScale);
-    ctx.translate(-(bx + bw / 2), -(by + bubbleH));
+    ctx.translate(-(bx + boxW / 2), -(by + boxH));
 
-    const bottom = by + bubbleH;
-    // Tail (drawn before the body so its base seam is hidden)
-    if (line.speaker === "foxy" || line.speaker === "hamsy") {
-      const tailLeft = line.speaker === "foxy";
-      const t1 = tailLeft ? bx + bw * 0.18 : bx + bw * 0.68;
-      const t2 = tailLeft ? bx + bw * 0.3 : bx + bw * 0.8;
-      const tipX = tailLeft ? bx + bw * 0.12 : bx + bw * 0.86;
-      ctx.fillStyle = "#f6e9c8";
-      ctx.beginPath();
-      ctx.moveTo(t1, bottom - 2);
-      ctx.lineTo(t2, bottom - 2);
-      ctx.lineTo(tipX, bottom + 10);
-      ctx.closePath();
+    // Portrait card on left for speaking characters (cropped live from our on-model Hi-Bit art!)
+    let bubbleX = bx;
+    let bubbleW = boxW;
+    if (portrait) {
+      const pSize = 96;
+      const px = bx;
+      const py = by + boxH - pSize;
+      const talkingBob =
+        this.revealChars < this.totalChars ? Math.sin(now * 0.032) * 2.2 : 0;
+
+      // Shadow
+      ctx.fillStyle = "rgba(5, 8, 12, 0.55)";
+      pathRoundRect(ctx, px + 3, py + 3 + talkingBob, pSize, pSize, 10);
       ctx.fill();
-      ctx.strokeStyle = "#141016";
-      ctx.lineWidth = 2.5;
-      ctx.lineJoin = "round";
+
+      // Portrait frame
+      ctx.save();
+      pathRoundRect(ctx, px, py + talkingBob, pSize, pSize, 10);
+      ctx.clip();
+      const entry = loadKeyframeImage(portrait.imageUrl);
+      if (entry.loaded && entry.img.naturalWidth > 0) {
+        const sx = portrait.x * entry.img.naturalWidth;
+        const sy = portrait.y * entry.img.naturalHeight;
+        const sw = portrait.w * entry.img.naturalWidth;
+        const sh = portrait.h * entry.img.naturalHeight;
+        ctx.drawImage(entry.img, sx, sy, sw, sh, px, py + talkingBob, pSize, pSize);
+      } else {
+        ctx.fillStyle = "#182630";
+        ctx.fillRect(px, py + talkingBob, pSize, pSize);
+      }
+      ctx.restore();
+
+      // Crisp colored comic border around portrait
+      ctx.strokeStyle = style.accent;
+      ctx.lineWidth = 3;
+      pathRoundRect(ctx, px, py + talkingBob, pSize, pSize, 10);
       ctx.stroke();
-    } else if (line.speaker === "corvus") {
-      const tx = bx + bw * 0.62;
-      ctx.fillStyle = "#ffe8d8";
-      ctx.beginPath();
-      ctx.moveTo(tx, bottom - 2);
-      ctx.lineTo(tx + 14, bottom - 2);
-      ctx.lineTo(tx - 2, bottom + 10);
-      ctx.lineTo(tx - 10, bottom + 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = "#141016";
-      ctx.lineWidth = 2.5;
-      ctx.lineJoin = "round";
-      ctx.stroke();
-    }
 
-    // Bubble shadow
-    ctx.fillStyle = "rgba(7, 9, 12, 0.35)";
-    if (line.speaker === "corvus") {
-      traceShoutBubble(ctx, bx + 2.5, by + 2.5, bw, bubbleH);
+      // Expression emoticon pill top-right of portrait
+      const iconW = 24;
+      const iconH = 22;
+      const ix = px + pSize - iconW + 4;
+      const iy = py - 5 + talkingBob;
+      ctx.fillStyle = style.accent;
+      pathRoundRect(ctx, ix, iy, iconW, iconH, 6);
       ctx.fill();
-    } else {
-      pathRoundRect(ctx, bx + 2.5, by + 2.5, bw, bubbleH, line.speaker === "narrator" ? 2 : 10);
-      ctx.fill();
-    }
-
-    // Bubble body
-    if (line.speaker === "narrator") {
-      ctx.fillStyle = "#f0e0ba";
-      pathRoundRect(ctx, bx, by, bw, bubbleH, 2);
-      ctx.fill();
-      ctx.strokeStyle = "#3a2c1a";
+      ctx.strokeStyle = "#120f12";
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.strokeStyle = "rgba(58, 44, 26, 0.45)";
-      ctx.lineWidth = 1;
-      pathRoundRect(ctx, bx + 3, by + 3, bw - 6, bubbleH - 6, 1);
-      ctx.stroke();
-    } else if (line.speaker === "corvus") {
-      ctx.fillStyle = "#ffe8d8";
-      traceShoutBubble(ctx, bx, by, bw, bubbleH);
+      ctx.font = font(900, 12);
+      ctx.fillStyle = style.badgeText;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(portrait.badgeIcon, ix + iconW / 2, iy + iconH / 2 + 0.5);
+
+      bubbleX = bx + pSize + 12;
+      bubbleW = boxW - pSize - 12;
+    }
+
+    // Bubble drop shadow
+    ctx.fillStyle = "rgba(6, 9, 13, 0.5)";
+    if (turn.speaker === "corvus") {
+      traceShoutBubble(ctx, bubbleX + 3, by + 3, bubbleW, boxH);
       ctx.fill();
-      ctx.strokeStyle = "#141016";
-      ctx.lineWidth = 2.5;
-      ctx.lineJoin = "round";
-      ctx.stroke();
     } else {
-      ctx.fillStyle = "#f6e9c8";
-      pathRoundRect(ctx, bx, by, bw, bubbleH, 10);
+      pathRoundRect(
+        ctx,
+        bubbleX + 3,
+        by + 3,
+        bubbleW,
+        boxH,
+        turn.speaker === "narrator" ? 4 : 12,
+      );
+      ctx.fill();
+    }
+
+    // Speech tail pointing toward portrait
+    if (portrait) {
+      ctx.fillStyle = style.bubbleBg;
+      ctx.beginPath();
+      ctx.moveTo(bubbleX + 2, by + 36);
+      ctx.lineTo(bubbleX - 11, by + 46);
+      ctx.lineTo(bubbleX + 2, by + 56);
+      ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = "#141016";
       ctx.lineWidth = 2.5;
       ctx.stroke();
     }
 
-    // Speaker badge
-    ctx.font = font(800, 10);
-    const badgeW = ctx.measureText(style.label).width + 16;
-    const badgeX = bx + BUBBLE_PAD_X;
-    const badgeY = by + BUBBLE_PAD_TOP;
+    // Bubble fill + border
+    ctx.fillStyle = style.bubbleBg;
+    if (turn.speaker === "corvus") {
+      traceShoutBubble(ctx, bubbleX, by, bubbleW, boxH);
+      ctx.fill();
+      ctx.strokeStyle = "#141016";
+      ctx.lineWidth = 2.8;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    } else {
+      pathRoundRect(
+        ctx,
+        bubbleX,
+        by,
+        bubbleW,
+        boxH,
+        turn.speaker === "narrator" ? 4 : 12,
+      );
+      ctx.fill();
+      ctx.strokeStyle = turn.speaker === "narrator" ? "#4a361f" : "#141016";
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+    }
+
+    // Speaker badge + mood tag
+    ctx.font = font(900, 11);
+    const labelText = portrait
+      ? `${style.label} · ${portrait.moodLabel}`
+      : style.label;
+    const badgeW = ctx.measureText(labelText).width + 18;
+    const badgeX = bubbleX + 14;
+    const badgeY = by + 11;
     ctx.fillStyle = style.accent;
-    pathRoundRect(ctx, badgeX, badgeY, badgeW, BUBBLE_BADGE_H, 4);
+    pathRoundRect(ctx, badgeX, badgeY, badgeW, 19, 4);
     ctx.fill();
     ctx.strokeStyle = "#141016";
     ctx.lineWidth = 2;
@@ -955,52 +1547,106 @@ export class CutscenePlayer {
     ctx.fillStyle = style.badgeText;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(style.label, badgeX + 8, badgeY + BUBBLE_BADGE_H / 2 + 0.5);
+    ctx.fillText(labelText, badgeX + 9, badgeY + 10);
 
-    // Revealed dialogue text
-    ctx.font = BUBBLE_FONT;
+    // Typewriter text
+    ctx.font = font(700, 14);
+    ctx.fillStyle = turn.speaker === "corvus" ? "#2e0d14" : "#1d150e";
     ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = line.speaker === "corvus" ? "#2b1016" : "#221a12";
-    const textX = bx + BUBBLE_PAD_X;
-    const firstBaseline = by + BUBBLE_PAD_TOP + BUBBLE_BADGE_H + BUBBLE_BADGE_GAP + 12;
     let remaining = Math.floor(this.revealChars);
-    for (let i = 0; i < lines.length; i += 1) {
-      const full = lines[i] ?? "";
+    const textX = bubbleX + 15;
+    const firstBaseline = by + 51;
+    for (let i = 0; i < this.wrappedLines.length; i += 1) {
+      const full = this.wrappedLines[i] ?? "";
       if (remaining <= 0) break;
       const shown = full.slice(0, Math.min(full.length, remaining));
       remaining -= full.length;
-      if (shown) {
-        ctx.fillText(shown, textX, firstBaseline + i * BUBBLE_LINE_H);
-      }
+      ctx.fillText(shown, textX, firstBaseline + i * 20);
     }
 
-    // Continue indicator once the line is fully revealed
+    // Next / Finish indicator
     if (this.revealChars >= this.totalChars) {
-      const bob = Math.sin(now / 150) * 1.4;
-      const ix = bx + bw - 15;
-      const iy = by + bubbleH - 11 + bob;
-      ctx.fillStyle = style.accent;
-      ctx.beginPath();
-      if (line.speaker === "narrator") {
-        // Narrator accent is dark ink; use brass for contrast on parchment.
-        ctx.fillStyle = "#8a5a1c";
-      }
-      if (this.isLastTurn()) {
-        ctx.moveTo(ix - 3, iy - 3);
-        ctx.lineTo(ix + 4, iy);
-        ctx.lineTo(ix - 3, iy + 3);
-      } else {
-        ctx.moveTo(ix - 4, iy - 3);
-        ctx.lineTo(ix + 4, iy - 3);
-        ctx.lineTo(ix, iy + 4);
-      }
-      ctx.closePath();
-      ctx.fill();
+      const bob = Math.sin(now / 150) * 1.8;
+      const label = this.isLastTurn() ? "PLAY ▶" : "NEXT ▼";
+      ctx.font = font(900, 11);
+      const lw = ctx.measureText(label).width;
+      ctx.fillStyle = turn.speaker === "narrator" ? "#7a4e16" : "#241910";
+      ctx.textAlign = "right";
+      ctx.fillText(label, bubbleX + bubbleW - 14, by + boxH - 11 + bob);
+      void lw;
     }
 
     ctx.restore();
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
+  }
+
+  private drawHeader(ctx: CanvasRenderingContext2D, def: CutsceneDef): void {
+    ctx.save();
+    ctx.font = font(800, 14);
+    ctx.fillStyle = AMBER;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(def.title, 20, 26);
+
+    // Preview tabs
+    for (const tab of this.previewTabs()) {
+      const active = this.def?.id === tab.def.id;
+      ctx.fillStyle = active ? AMBER : "#16222b";
+      pathRoundRect(ctx, tab.rect.x, tab.rect.y, tab.rect.w, tab.rect.h, 5);
+      ctx.fill();
+      ctx.strokeStyle = active ? "#141016" : BRASS;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.font = font(800, 10);
+      ctx.fillStyle = active ? "#141016" : PARCHMENT;
+      ctx.textAlign = "center";
+      ctx.fillText(
+        tab.def.shortTabLabel,
+        tab.rect.x + tab.rect.w / 2,
+        tab.rect.y + tab.rect.h / 2 + 0.5,
+      );
+    }
+
+    // SKIP button
+    ctx.fillStyle = "#18242e";
+    pathRoundRect(ctx, SKIP_RECT.x, SKIP_RECT.y, SKIP_RECT.w, SKIP_RECT.h, 5);
+    ctx.fill();
+    ctx.strokeStyle = BRASS;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.font = font(800, 11);
+    ctx.fillStyle = PARCHMENT;
+    ctx.textAlign = "center";
+    ctx.fillText("SKIP [ESC]", SKIP_RECT.x + SKIP_RECT.w / 2, SKIP_RECT.y + SKIP_RECT.h / 2 + 0.5);
+    ctx.restore();
+  }
+
+  private drawFooter(
+    ctx: CanvasRenderingContext2D,
+    def: CutsceneDef,
+    scene: CutsceneScene,
+  ): void {
+    const y = H - 15;
+    ctx.save();
+    ctx.font = font(700, 11);
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("CLICK / SPACE / ENTER TO ADVANCE · ESC TO SKIP", 20, y);
+
+    // Turn progress dots for the current scene
+    const dotSpacing = 12;
+    const totalW = (scene.turns.length - 1) * dotSpacing;
+    const startX = W - 24 - totalW;
+    for (let i = 0; i < scene.turns.length; i += 1) {
+      ctx.beginPath();
+      ctx.arc(startX + i * dotSpacing, y, i === this.turnIndex ? 4 : 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = i === this.turnIndex ? AMBER : i < this.turnIndex ? BRASS : "#334756";
+      ctx.fill();
+    }
+    void def;
+    ctx.restore();
   }
 }
 
@@ -1011,1246 +1657,24 @@ function traceShoutBubble(
   w: number,
   h: number,
 ): void {
-  const n = Math.max(3, Math.round(w / 46));
+  const n = Math.max(6, Math.round(w / 62));
   ctx.beginPath();
   ctx.moveTo(x, y);
   for (let i = 0; i < n; i += 1) {
     const x0 = x + (w * i) / n;
     const x1 = x + (w * (i + 1)) / n;
-    ctx.lineTo((x0 + x1) / 2, y - 4);
+    ctx.lineTo((x0 + x1) / 2, y - 5);
     ctx.lineTo(x1, y);
   }
   const ym = y + h / 2;
-  ctx.lineTo(x + w + 4, ym);
+  ctx.lineTo(x + w + 5, ym);
   ctx.lineTo(x + w, y + h);
   for (let i = 0; i < n; i += 1) {
     const x0 = x + w - (w * i) / n;
     const x1 = x + w - (w * (i + 1)) / n;
-    ctx.lineTo((x0 + x1) / 2, y + h + 4);
+    ctx.lineTo((x0 + x1) / 2, y + h + 5);
     ctx.lineTo(x1, y + h);
   }
-  ctx.lineTo(x - 4, ym);
+  ctx.lineTo(x - 5, ym);
   ctx.closePath();
-}
-
-// ---------------- Page backdrop ----------------
-
-function buildPageBackground(): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext("2d");
-  if (!ctx) return c;
-  const g = ctx.createRadialGradient(W / 2, H * 0.44, 80, W / 2, H * 0.44, 620);
-  g.addColorStop(0, "#15232c");
-  g.addColorStop(0.55, "#0c141b");
-  g.addColorStop(1, "#070b0f");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-
-  // Subtle woodcut hatch lines
-  ctx.strokeStyle = "rgba(201, 146, 56, 0.035)";
-  ctx.lineWidth = 1;
-  for (let i = -H; i < W; i += 12) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + H, H);
-    ctx.stroke();
-  }
-  // Deterministic paper specks
-  let seed = 1337;
-  const rand = (): number => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 0xffffffff;
-  };
-  for (let i = 0; i < 320; i += 1) {
-    const px = rand() * W;
-    const py = rand() * H;
-    ctx.fillStyle = `rgba(243, 228, 191, ${0.02 + rand() * 0.035})`;
-    ctx.fillRect(px, py, 1, 1);
-  }
-  // Vignette
-  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.32, W / 2, H / 2, H * 0.85);
-  v.addColorStop(0, "rgba(0, 0, 0, 0)");
-  v.addColorStop(1, "rgba(0, 0, 0, 0.55)");
-  ctx.fillStyle = v;
-  ctx.fillRect(0, 0, W, H);
-  return c;
-}
-
-// ---------------- Procedural Hi-Bit scenes ----------------
-
-function drawScene(
-  ctx: CanvasRenderingContext2D,
-  kind: CutsceneSceneKind,
-  w: number,
-  h: number,
-  t: number,
-): void {
-  switch (kind) {
-    case "moonlit_courtyard":
-      drawMoonlitCourtyard(ctx, w, h, t);
-      break;
-    case "heirloom_reliquary":
-      drawHeirloomReliquary(ctx, w, h, t);
-      break;
-    case "corvus_belfry":
-      drawCorvusBelfry(ctx, w, h, t);
-      break;
-    case "gearworks_descent":
-      drawGearworksDescent(ctx, w, h, t);
-      break;
-    case "gearworks_core":
-      drawGearworksCore(ctx, w, h, t);
-      break;
-  }
-}
-
-function drawGear(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  teeth: number,
-  rotation: number,
-  fill: string,
-  rim: string,
-  lineWidth: number,
-  hubFill: string,
-): void {
-  if (radius <= 0) return;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rotation);
-  const innerR = radius * 0.82;
-  const step = (Math.PI * 2) / teeth;
-  ctx.beginPath();
-  for (let i = 0; i < teeth; i += 1) {
-    const a0 = i * step;
-    ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
-    ctx.lineTo(Math.cos(a0 + step * 0.22) * radius, Math.sin(a0 + step * 0.22) * radius);
-    ctx.lineTo(Math.cos(a0 + step * 0.56) * radius, Math.sin(a0 + step * 0.56) * radius);
-    ctx.lineTo(Math.cos(a0 + step * 0.78) * innerR, Math.sin(a0 + step * 0.78) * innerR);
-  }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = rim;
-  ctx.lineWidth = lineWidth;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.36, 0, Math.PI * 2);
-  ctx.fillStyle = hubFill;
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawPolarityPillar(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  height: number,
-  color: string,
-  t: number,
-): void {
-  const pulse = 0.7 + 0.3 * Math.sin(t * 2 + x * 0.02);
-  const cy = y + height * 0.3;
-  const glow = ctx.createRadialGradient(x, cy, 2, x, cy, 52);
-  glow.addColorStop(0, hexAlpha(color, 0.34 * pulse));
-  glow.addColorStop(1, hexAlpha(color, 0));
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(x, cy, 52, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#2d2333";
-  ctx.fillRect(x - 5, y, 10, height);
-  ctx.fillStyle = color;
-  for (let yy = y + 8; yy < y + height - 8; yy += 14) {
-    ctx.globalAlpha = 0.55 + 0.35 * pulse;
-    ctx.fillRect(x - 5, yy, 10, 4);
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(x, y + 4, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(x, y + height - 4, 4, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-// ---------------- Character silhouettes ----------------
-
-function drawFoxySilhouette(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  h: number,
-  facing: 1 | -1 = 1,
-): void {
-  const S = "#0b141a";
-  const ORANGE = "#e86f2c";
-  const EYE = "#3cc7b2";
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  ctx.scale(facing, 1);
-
-  // Bushy tail
-  ctx.fillStyle = S;
-  ctx.beginPath();
-  ctx.moveTo(-h * 0.12, -h * 0.34);
-  ctx.quadraticCurveTo(-h * 0.72, -h * 0.72, -h * 0.86, -h * 0.34);
-  ctx.quadraticCurveTo(-h * 0.95, -h * 0.12, -h * 0.58, -h * 0.1);
-  ctx.quadraticCurveTo(-h * 0.32, -h * 0.08, -h * 0.16, -h * 0.14);
-  ctx.closePath();
-  ctx.fill();
-  // Tail tip
-  ctx.fillStyle = ORANGE;
-  ctx.beginPath();
-  ctx.moveTo(-h * 0.78, -h * 0.5);
-  ctx.quadraticCurveTo(-h * 0.96, -h * 0.36, -h * 0.84, -h * 0.24);
-  ctx.quadraticCurveTo(-h * 0.72, -h * 0.28, -h * 0.66, -h * 0.42);
-  ctx.closePath();
-  ctx.fill();
-
-  // Legs
-  ctx.fillStyle = S;
-  ctx.fillRect(-h * 0.2, -h * 0.2, h * 0.14, h * 0.2);
-  ctx.fillRect(h * 0.05, -h * 0.2, h * 0.14, h * 0.2);
-
-  // Body
-  ctx.beginPath();
-  ctx.ellipse(h * 0.02, -h * 0.4, h * 0.21, h * 0.27, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Scarf
-  ctx.fillStyle = ORANGE;
-  ctx.fillRect(-h * 0.15, -h * 0.59, h * 0.38, h * 0.08);
-  ctx.fillRect(-h * 0.22, -h * 0.54, h * 0.12, h * 0.2);
-
-  // Head
-  ctx.fillStyle = S;
-  ctx.beginPath();
-  ctx.arc(h * 0.08, -h * 0.76, h * 0.19, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Ears
-  ctx.beginPath();
-  ctx.moveTo(-h * 0.06, -h * 0.88);
-  ctx.lineTo(-h * 0.08, -h * 1.08);
-  ctx.lineTo(h * 0.08, -h * 0.94);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(h * 0.1, -h * 0.92);
-  ctx.lineTo(h * 0.2, -h * 1.1);
-  ctx.lineTo(h * 0.26, -h * 0.88);
-  ctx.closePath();
-  ctx.fill();
-
-  // Snout
-  ctx.beginPath();
-  ctx.moveTo(h * 0.2, -h * 0.8);
-  ctx.lineTo(h * 0.48, -h * 0.72);
-  ctx.lineTo(h * 0.2, -h * 0.65);
-  ctx.closePath();
-  ctx.fill();
-
-  // Eye glint & nose
-  ctx.fillStyle = EYE;
-  ctx.fillRect(h * 0.15, -h * 0.82, h * 0.07, h * 0.06);
-  ctx.fillStyle = ORANGE;
-  ctx.fillRect(h * 0.43, -h * 0.75, h * 0.06, h * 0.05);
-  ctx.restore();
-}
-
-function drawHamsySilhouette(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  h: number,
-  facing: 1 | -1 = 1,
-): void {
-  const S = "#101a20";
-  const AMBER = "#ffd452";
-  const LEATHER = "#3a2a1e";
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  ctx.scale(facing, 1);
-
-  // Wrench strapped on back
-  ctx.fillStyle = "#6e5a44";
-  ctx.fillRect(-h * 0.46, -h * 0.72, h * 0.09, h * 0.42);
-  ctx.beginPath();
-  ctx.arc(-h * 0.415, -h * 0.78, h * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Ears
-  ctx.fillStyle = S;
-  ctx.beginPath();
-  ctx.arc(-h * 0.26, -h * 0.76, h * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(h * 0.2, -h * 0.78, h * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Legs
-  ctx.fillRect(-h * 0.26, -h * 0.16, h * 0.16, h * 0.16);
-  ctx.fillRect(h * 0.08, -h * 0.16, h * 0.16, h * 0.16);
-
-  // Round body
-  ctx.beginPath();
-  ctx.ellipse(0, -h * 0.4, h * 0.4, h * 0.38, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Belt + buckle
-  ctx.fillStyle = "#6b4f2a";
-  ctx.fillRect(-h * 0.36, -h * 0.28, h * 0.72, h * 0.09);
-  ctx.fillStyle = AMBER;
-  ctx.fillRect(h * 0.04, -h * 0.29, h * 0.12, h * 0.11);
-
-  // Aviator cap dome + brim
-  ctx.fillStyle = LEATHER;
-  ctx.beginPath();
-  ctx.ellipse(0, -h * 0.68, h * 0.32, h * 0.14, 0, Math.PI, 0);
-  ctx.fill();
-  ctx.fillRect(-h * 0.32, -h * 0.68, h * 0.64, h * 0.07);
-  ctx.fillRect(h * 0.1, -h * 0.68, h * 0.28, h * 0.06);
-
-  // Eye glint & nose
-  ctx.fillStyle = AMBER;
-  ctx.fillRect(h * 0.14, -h * 0.55, h * 0.07, h * 0.06);
-  ctx.fillStyle = "#2a2018";
-  ctx.fillRect(h * 0.36, -h * 0.44, h * 0.06, h * 0.05);
-  ctx.restore();
-}
-
-function drawCorvusSilhouette(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  baseY: number,
-  s: number,
-  t: number,
-): void {
-  const S = "#060a0f";
-  const RIM = "#c99238";
-  ctx.save();
-  ctx.translate(cx, baseY);
-
-  // Cloak + spread wings with jagged feather tips
-  ctx.fillStyle = S;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.2, -s * 0.72);
-  ctx.lineTo(-s * 0.95, -s * 0.58);
-  ctx.lineTo(-s * 0.8, -s * 0.44);
-  ctx.lineTo(-s * 0.96, -s * 0.34);
-  ctx.lineTo(-s * 0.72, -s * 0.28);
-  ctx.lineTo(-s * 0.84, -s * 0.14);
-  ctx.lineTo(-s * 0.46, -s * 0.1);
-  ctx.lineTo(-s * 0.36, 0);
-  ctx.lineTo(s * 0.38, 0);
-  ctx.lineTo(s * 0.78, -s * 0.16);
-  ctx.lineTo(s * 0.68, -s * 0.3);
-  ctx.lineTo(s * 0.98, -s * 0.36);
-  ctx.lineTo(s * 0.82, -s * 0.5);
-  ctx.lineTo(s * 0.96, -s * 0.62);
-  ctx.lineTo(s * 0.22, -s * 0.74);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "rgba(126, 166, 190, 0.45)";
-  ctx.lineWidth = 1.5;
-  ctx.lineJoin = "round";
-  ctx.stroke();
-
-  // Ruff / collar spikes
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.34, -s * 0.74);
-  ctx.lineTo(-s * 0.36, -s * 0.56);
-  ctx.lineTo(-s * 0.22, -s * 0.66);
-  ctx.lineTo(-s * 0.14, -s * 0.54);
-  ctx.lineTo(0, -s * 0.64);
-  ctx.lineTo(s * 0.14, -s * 0.54);
-  ctx.lineTo(s * 0.24, -s * 0.66);
-  ctx.lineTo(s * 0.4, -s * 0.56);
-  ctx.lineTo(s * 0.34, -s * 0.74);
-  ctx.closePath();
-  ctx.fill();
-
-  // Head
-  ctx.beginPath();
-  ctx.arc(s * 0.04, -s * 0.84, s * 0.15, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(126, 166, 190, 0.32)";
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  // Crest feathers
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.04, -s * 0.95);
-  ctx.lineTo(-s * 0.16, -s * 1.1);
-  ctx.lineTo(0, -s * 0.98);
-  ctx.lineTo(-s * 0.02, -s * 1.12);
-  ctx.lineTo(s * 0.1, -s * 0.96);
-  ctx.closePath();
-  ctx.fill();
-
-  // Beak
-  ctx.beginPath();
-  ctx.moveTo(s * 0.12, -s * 0.9);
-  ctx.lineTo(s * 0.55, -s * 0.81);
-  ctx.lineTo(s * 0.14, -s * 0.74);
-  ctx.closePath();
-  ctx.fill();
-
-  // Beak ridge highlight
-  ctx.strokeStyle = "rgba(201, 146, 56, 0.6)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(s * 0.16, -s * 0.86);
-  ctx.lineTo(s * 0.46, -s * 0.81);
-  ctx.stroke();
-
-  // Brass gear epaulettes
-  drawGear(ctx, -s * 0.3, -s * 0.68, s * 0.06, 7, t * 0.2, "#7a5a2a", RIM, 1, "#1a120c");
-  drawGear(ctx, s * 0.3, -s * 0.68, s * 0.06, 7, -t * 0.2, "#7a5a2a", RIM, 1, "#1a120c");
-
-  // Glowing scarlet eye + brass monocle
-  const pulse = 0.75 + 0.25 * Math.sin(t * 5);
-  const ex = s * 0.1;
-  const ey = -s * 0.86;
-  const g = ctx.createRadialGradient(ex, ey, 1, ex, ey, s * 0.18);
-  g.addColorStop(0, `rgba(255, 92, 124, ${0.85 * pulse})`);
-  g.addColorStop(1, "rgba(255, 92, 124, 0)");
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(ex, ey, s * 0.18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#ff5c7c";
-  ctx.beginPath();
-  ctx.arc(ex, ey, s * 0.035, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#ffe0e6";
-  ctx.beginPath();
-  ctx.arc(ex, ey, s * 0.015, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = RIM;
-  ctx.lineWidth = Math.max(1.5, s * 0.012);
-  ctx.beginPath();
-  ctx.arc(ex, ey, s * 0.07, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(ex - s * 0.05, ey + s * 0.05);
-  ctx.quadraticCurveTo(s * 0.02, -s * 0.62, s * 0.24, -s * 0.62);
-  ctx.stroke();
-
-  // Wing rim light
-  ctx.strokeStyle = "rgba(201, 146, 56, 0.35)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.2, -s * 0.72);
-  ctx.lineTo(-s * 0.95, -s * 0.58);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(s * 0.22, -s * 0.74);
-  ctx.lineTo(s * 0.96, -s * 0.62);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawGuardCrow(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  s: number,
-  t: number,
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = "#080b0f";
-  // Body
-  ctx.beginPath();
-  ctx.ellipse(0, -s * 0.35, s * 0.5, s * 0.36, -0.2, 0, Math.PI * 2);
-  ctx.fill();
-  // Head
-  ctx.beginPath();
-  ctx.arc(s * 0.34, -s * 0.72, s * 0.26, 0, Math.PI * 2);
-  ctx.fill();
-  // Beak
-  ctx.beginPath();
-  ctx.moveTo(s * 0.52, -s * 0.78);
-  ctx.lineTo(s * 0.95, -s * 0.68);
-  ctx.lineTo(s * 0.5, -s * 0.6);
-  ctx.closePath();
-  ctx.fill();
-  // Tail
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.3, -s * 0.3);
-  ctx.lineTo(-s * 0.85, -s * 0.12);
-  ctx.lineTo(-s * 0.55, -s * 0.02);
-  ctx.lineTo(-s * 0.25, -s * 0.12);
-  ctx.closePath();
-  ctx.fill();
-  // Legs
-  ctx.fillRect(-s * 0.1, -s * 0.05, s * 0.08, s * 0.12);
-  ctx.fillRect(s * 0.1, -s * 0.05, s * 0.08, s * 0.12);
-  // Scarlet eye glint
-  const blink = 0.65 + 0.35 * Math.sin(t * 1.8);
-  ctx.fillStyle = `rgba(255, 92, 124, ${blink})`;
-  ctx.fillRect(s * 0.34, -s * 0.78, s * 0.12, s * 0.1);
-  ctx.restore();
-}
-
-// ---------------- Scene 1: Moonlit Courtyard ----------------
-
-function drawMoonlitCourtyard(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  t: number,
-): void {
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "#0e1e2a");
-  sky.addColorStop(0.55, "#193947");
-  sky.addColorStop(1, "#11242a");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-
-  // Stars
-  for (let i = 0; i < 28; i += 1) {
-    const sx = (i * 71 + 13) % Math.floor(w);
-    const sy = (i * 47 + 11) % Math.floor(h * 0.5);
-    const tw = 0.5 + 0.5 * Math.sin(t * 2 + i * 1.3);
-    ctx.globalAlpha = 0.3 + 0.6 * tw;
-    ctx.fillStyle = i % 4 === 0 ? "#bfe8e2" : "#f3e6c4";
-    const sz = i % 6 === 0 ? 2 : 1;
-    ctx.fillRect(sx, sy, sz, sz);
-  }
-  ctx.globalAlpha = 1;
-
-  // Moon with halo & craters
-  const mx = w * 0.72;
-  const my = h * 0.17;
-  const mr = Math.max(20, Math.min(w, h) * 0.09);
-  const halo = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 3);
-  halo.addColorStop(0, "rgba(244, 230, 190, 0.3)");
-  halo.addColorStop(1, "rgba(244, 230, 190, 0)");
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(mx, my, mr * 3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#f2e4bf";
-  ctx.beginPath();
-  ctx.arc(mx, my, mr, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#d8c69c";
-  ctx.beginPath();
-  ctx.arc(mx - mr * 0.3, my - mr * 0.15, mr * 0.22, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(mx + mr * 0.25, my + mr * 0.28, mr * 0.16, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(mx + mr * 0.12, my - mr * 0.4, mr * 0.11, 0, Math.PI * 2);
-  ctx.fill();
-
-  const groundY = h * 0.6;
-
-  // Distant clocktower
-  const tx = w * 0.2;
-  const tw = w * 0.16;
-  const tt = h * 0.18;
-  ctx.fillStyle = "#142c36";
-  ctx.fillRect(tx, tt, tw, groundY - tt);
-  ctx.beginPath();
-  ctx.moveTo(tx - 6, tt);
-  ctx.lineTo(tx + tw / 2, tt - h * 0.11);
-  ctx.lineTo(tx + tw + 6, tt);
-  ctx.closePath();
-  ctx.fill();
-
-  const ccx = tx + tw / 2;
-  const ccy = tt + (groundY - tt) * 0.32;
-  const cr = Math.min(tw * 0.34, h * 0.055);
-  ctx.fillStyle = BRASS;
-  ctx.beginPath();
-  ctx.arc(ccx, ccy, cr, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#152630";
-  ctx.beginPath();
-  ctx.arc(ccx, ccy, cr * 0.76, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = AMBER;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(ccx, ccy);
-  ctx.lineTo(ccx + Math.cos(t * 0.3) * cr * 0.55, ccy + Math.sin(t * 0.3) * cr * 0.55);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(ccx, ccy);
-  ctx.lineTo(
-    ccx + Math.cos(t * 0.08 + 1.2) * cr * 0.4,
-    ccy + Math.sin(t * 0.08 + 1.2) * cr * 0.4,
-  );
-  ctx.stroke();
-
-  // Lit tower windows
-  ctx.fillStyle = "rgba(255, 212, 82, 0.5)";
-  for (let i = 0; i < 3; i += 1) {
-    ctx.fillRect(tx + tw * 0.28, tt + (groundY - tt) * (0.55 + i * 0.12), tw * 0.2, h * 0.025);
-  }
-
-  // Distant canopy silhouettes
-  ctx.fillStyle = "#142c36";
-  for (let i = 0; i < 5; i += 1) {
-    const bx = w * 0.05 + i * w * 0.23;
-    const by = groundY - h * (0.06 + (i % 2) * 0.04);
-    const br = Math.min(w, h) * 0.1;
-    ctx.beginPath();
-    ctx.arc(bx, by, br, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(bx + br * 0.7, by + 6, br * 0.75, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(bx - 2, by, 5, groundY - by);
-  }
-
-  // Midground courtyard wall with moss
-  ctx.fillStyle = "#26333d";
-  ctx.fillRect(0, groundY, w, h - groundY);
-  ctx.fillStyle = "#3a4a52";
-  ctx.fillRect(0, groundY, w, 5);
-  ctx.fillStyle = "#2e5a45";
-  for (let i = 0; i < 6; i += 1) {
-    ctx.fillRect((i * w) / 6 + 4, groundY - 2, (w / 6) * 0.45, 4);
-  }
-
-  // Stone block lines
-  ctx.strokeStyle = "#1c2830";
-  ctx.lineWidth = 1.5;
-  for (let row = 0; row < 4; row += 1) {
-    const ly = groundY + 16 + row * 26;
-    if (ly >= h) break;
-    ctx.beginPath();
-    ctx.moveTo(0, ly);
-    ctx.lineTo(w, ly);
-    ctx.stroke();
-    for (let col = 0; col < 5; col += 1) {
-      const lx = ((col + (row % 2 ? 0.5 : 0)) * w) / 4.5 % w;
-      ctx.beginPath();
-      ctx.moveTo(lx, ly);
-      ctx.lineTo(lx, Math.min(ly + 26, h));
-      ctx.stroke();
-    }
-  }
-
-  // Hanging vines from the top edge
-  ctx.fillStyle = "#17343b";
-  for (let i = 0; i < 4; i += 1) {
-    const vx = w * (0.06 + i * 0.29);
-    const vh = h * (0.12 + (i % 2) * 0.07);
-    ctx.fillRect(vx, 0, 3, vh);
-    for (let k = 0; k < 4; k += 1) {
-      ctx.fillRect(vx - 4 + (k % 2) * 6, vh * 0.2 + k * vh * 0.2, 8, 4);
-    }
-  }
-
-  // Lantern on the wall
-  const lx = w * 0.8;
-  const ly = groundY - 16;
-  const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 44);
-  lg.addColorStop(0, "rgba(255, 212, 82, 0.5)");
-  lg.addColorStop(1, "rgba(255, 212, 82, 0)");
-  ctx.fillStyle = lg;
-  ctx.beginPath();
-  ctx.arc(lx, ly, 44, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(lx - 4, ly - 8, 8, 12);
-  ctx.fillStyle = "#ffe7a6";
-  ctx.fillRect(lx - 2, ly - 6, 4, 8);
-
-  // Heroes on the wall top
-  drawHamsySilhouette(ctx, w * 0.58, groundY + 2, 30, -1);
-  drawFoxySilhouette(ctx, w * 0.36, groundY + 2, 40, 1);
-
-  // Foreground foliage corners
-  ctx.fillStyle = "#0b1a20";
-  ctx.beginPath();
-  ctx.arc(0, h, w * 0.18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(w, h, w * 0.16, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-// ---------------- Scene 2: Heirloom Reliquary ----------------
-
-function drawHeirloomReliquary(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  t: number,
-): void {
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, "#191420");
-  bg.addColorStop(0.55, "#2a1d24");
-  bg.addColorStop(1, "#171219");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  // Back columns
-  ctx.fillStyle = "#2f2320";
-  ctx.fillRect(w * 0.08, 0, w * 0.1, h);
-  ctx.fillRect(w * 0.82, 0, w * 0.1, h);
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(w * 0.07, h * 0.16, w * 0.12, 5);
-  ctx.fillRect(w * 0.81, h * 0.16, w * 0.12, 5);
-  ctx.fillRect(w * 0.07, h * 0.58, w * 0.12, 5);
-  ctx.fillRect(w * 0.81, h * 0.58, w * 0.12, 5);
-
-  // Wall gears
-  drawGear(ctx, w * 0.2, h * 0.26, Math.min(w * 0.1, 30), 10, t * 0.2, "#33262a", "#5e3d28", 2, "#1a1216");
-  drawGear(ctx, w * 0.8, h * 0.32, Math.min(w * 0.085, 26), 9, -t * 0.24, "#33262a", "#5e3d28", 2, "#1a1216");
-
-  // Arched night window
-  const wx = w * 0.34;
-  const ww = w * 0.32;
-  const wy = h * 0.12;
-  const wh = h * 0.42;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(wx, wy + wh);
-  ctx.lineTo(wx, wy + ww * 0.5);
-  ctx.arc(wx + ww / 2, wy + ww * 0.5, ww / 2, Math.PI, 0);
-  ctx.lineTo(wx + ww, wy + wh);
-  ctx.closePath();
-  ctx.clip();
-  const night = ctx.createLinearGradient(0, wy, 0, wy + wh);
-  night.addColorStop(0, "#0e1e2a");
-  night.addColorStop(1, "#193947");
-  ctx.fillStyle = night;
-  ctx.fillRect(wx, wy, ww, wh);
-  ctx.fillStyle = "#f2e4bf";
-  ctx.beginPath();
-  ctx.arc(wx + ww * 0.7, wy + wh * 0.28, ww * 0.14, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(243, 230, 196, 0.75)";
-  for (let i = 0; i < 5; i += 1) {
-    ctx.fillRect(wx + (i * ww) / 5 + 6, wy + wh * (0.15 + (i % 3) * 0.12), 2, 2);
-  }
-  ctx.restore();
-
-  ctx.strokeStyle = BRASS;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(wx, wy + wh);
-  ctx.lineTo(wx, wy + ww * 0.5);
-  ctx.arc(wx + ww / 2, wy + ww * 0.5, ww / 2, Math.PI, 0);
-  ctx.lineTo(wx + ww, wy + wh);
-  ctx.stroke();
-
-  // Window bars
-  ctx.strokeStyle = "#0d0f14";
-  ctx.lineWidth = 3;
-  for (let i = 1; i < 3; i += 1) {
-    const lx = wx + (ww * i) / 3;
-    ctx.beginPath();
-    ctx.moveTo(lx, wy + 4);
-    ctx.lineTo(lx, wy + wh);
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.moveTo(wx, wy + wh * 0.55);
-  ctx.lineTo(wx + ww, wy + wh * 0.55);
-  ctx.stroke();
-
-  // Spotlight cone from above
-  ctx.fillStyle = "rgba(255, 212, 82, 0.09)";
-  ctx.beginPath();
-  ctx.moveTo(w * 0.44, 0);
-  ctx.lineTo(w * 0.56, 0);
-  ctx.lineTo(w * 0.66, h * 0.62);
-  ctx.lineTo(w * 0.34, h * 0.62);
-  ctx.closePath();
-  ctx.fill();
-
-  // Pedestal + velvet cushion
-  const pedY = h * 0.62;
-  ctx.fillStyle = "#3a2c28";
-  ctx.fillRect(w * 0.34, pedY, w * 0.32, h * 0.14);
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(w * 0.32, pedY, w * 0.36, 6);
-  ctx.fillStyle = "#7a2030";
-  ctx.beginPath();
-  ctx.ellipse(w * 0.5, pedY - 2, w * 0.11, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Glowing golden gear locket
-  const lx = w * 0.5;
-  const ly = pedY - h * 0.11;
-  const pulse = 0.75 + 0.25 * Math.sin(t * 2.4);
-  const glow = ctx.createRadialGradient(lx, ly, 2, lx, ly, w * 0.19);
-  glow.addColorStop(0, `rgba(255, 212, 82, ${0.55 * pulse})`);
-  glow.addColorStop(0.5, `rgba(255, 180, 70, ${0.18 * pulse})`);
-  glow.addColorStop(1, "rgba(255, 180, 70, 0)");
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(lx, ly, w * 0.19, 0, Math.PI * 2);
-  ctx.fill();
-
-  drawGear(
-    ctx,
-    lx,
-    ly,
-    Math.min(w * 0.075, 22),
-    10,
-    Math.sin(t * 0.6) * 0.08,
-    AMBER,
-    "#8a5a1c",
-    2,
-    "#2a1a10",
-  );
-  ctx.fillStyle = "#3cc7b2";
-  ctx.beginPath();
-  ctx.arc(lx, ly, Math.min(w * 0.024, 7), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#d9fff9";
-  ctx.beginPath();
-  ctx.arc(lx - 2, ly - 2, Math.min(w * 0.01, 3), 0, Math.PI * 2);
-  ctx.fill();
-
-  // Sparkles orbiting the locket
-  for (let i = 0; i < 4; i += 1) {
-    const ang = t * 0.8 + (i * Math.PI) / 2;
-    const sx = lx + Math.cos(ang) * w * 0.13;
-    const sy = ly + Math.sin(ang) * h * 0.1;
-    const a = 0.35 + 0.55 * Math.abs(Math.sin(t * 2 + i));
-    ctx.fillStyle = `rgba(255, 232, 160, ${a})`;
-    ctx.fillRect(sx - 1, sy - 4, 2, 8);
-    ctx.fillRect(sx - 4, sy - 1, 8, 2);
-  }
-
-  // Guard crow on right column
-  drawGuardCrow(ctx, w * 0.87, h * 0.2, 22, t);
-
-  // Peeking heroes behind a low parapet on the left
-  drawFoxySilhouette(ctx, w * 0.25, h * 0.68, 40, 1);
-  drawHamsySilhouette(ctx, w * 0.14, h * 0.68, 32, 1);
-  ctx.fillStyle = "#1d1518";
-  ctx.fillRect(0, h * 0.64, w * 0.34, h * 0.1);
-  ctx.fillStyle = "#3a2c28";
-  ctx.fillRect(0, h * 0.64, w * 0.34, 4);
-
-  // Floor tiles + shadowed foreground
-  ctx.strokeStyle = "#120e14";
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 5; i += 1) {
-    const ly2 = h * 0.78 + i * 14;
-    if (ly2 < h) {
-      ctx.beginPath();
-      ctx.moveTo(0, ly2);
-      ctx.lineTo(w, ly2);
-      ctx.stroke();
-    }
-  }
-  ctx.fillStyle = "rgba(7, 9, 12, 0.55)";
-  ctx.fillRect(0, h * 0.74, w, h * 0.26);
-}
-
-// ---------------- Scene 3: Corvus Belfry ----------------
-
-function drawCorvusBelfry(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  t: number,
-): void {
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "#0b1620");
-  sky.addColorStop(0.6, "#162233");
-  sky.addColorStop(1, "#0c1018");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-
-  // Drifting cloud bands
-  ctx.fillStyle = "#0a121b";
-  for (let i = 0; i < 4; i += 1) {
-    const span = w + w * 0.5;
-    const cx = (((i * w * 0.38 + t * 6 * (i % 2 ? 1 : -1)) % span) + span) % span - w * 0.25;
-    ctx.beginPath();
-    ctx.ellipse(cx, h * (0.14 + i * 0.09), w * 0.28, h * 0.045, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = "#1b2a3a";
-  for (let i = 0; i < 3; i += 1) {
-    const span = w + w * 0.4;
-    const cx = (((i * w * 0.5 - t * 4 + w * 2) % span) + span) % span - w * 0.2;
-    ctx.beginPath();
-    ctx.ellipse(cx, h * (0.22 + i * 0.1), w * 0.22, h * 0.035, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Belfry moon-clock window behind Corvus (pale face keeps the dark silhouette readable)
-  const cx = w * 0.5;
-  const cy = h * 0.32;
-  const cr = Math.min(w * 0.31, h * 0.25);
-  const halo = ctx.createRadialGradient(cx, cy, cr * 0.2, cx, cy, cr * 1.9);
-  halo.addColorStop(0, "rgba(255, 92, 124, 0.16)");
-  halo.addColorStop(1, "rgba(255, 92, 124, 0)");
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(cx, cy, cr * 1.9, 0, Math.PI * 2);
-  ctx.fill();
-
-  const face = ctx.createRadialGradient(
-    cx - cr * 0.25,
-    cy - cr * 0.25,
-    cr * 0.1,
-    cx,
-    cy,
-    cr * 0.9,
-  );
-  face.addColorStop(0, "#e2d5b0");
-  face.addColorStop(0.65, "#b8a985");
-  face.addColorStop(1, "#7d725a");
-  ctx.fillStyle = face;
-  ctx.beginPath();
-  ctx.arc(cx, cy, cr * 0.9, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Crater marks for a moon-like clock dial
-  ctx.fillStyle = "rgba(90, 80, 60, 0.35)";
-  ctx.beginPath();
-  ctx.arc(cx - cr * 0.35, cy - cr * 0.18, cr * 0.14, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cx + cr * 0.4, cy + cr * 0.3, cr * 0.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cx + cr * 0.2, cy - cr * 0.42, cr * 0.08, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Brass clock ring
-  ctx.strokeStyle = BRASS;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(cx, cy, cr * 0.95, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = "rgba(201, 146, 56, 0.55)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, cr * 0.8, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Clock ticks + hands
-  ctx.strokeStyle = "#5a4420";
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 12; i += 1) {
-    const a = (i / 12) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * cr * 0.7, cy + Math.sin(a) * cr * 0.7);
-    ctx.lineTo(cx + Math.cos(a) * cr * 0.84, cy + Math.sin(a) * cr * 0.84);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = "#3a2c18";
-  ctx.lineWidth = 2.5;
-  const ha = t * 0.25;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + Math.cos(ha) * cr * 0.46, cy + Math.sin(ha) * cr * 0.46);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(
-    cx + Math.cos(ha * 0.55 + 1.1) * cr * 0.34,
-    cy + Math.sin(ha * 0.55 + 1.1) * cr * 0.34,
-  );
-  ctx.stroke();
-
-  // Side belfry pillars
-  ctx.fillStyle = "#101a24";
-  ctx.fillRect(0, 0, w * 0.13, h);
-  ctx.fillRect(w * 0.87, 0, w * 0.13, h);
-  ctx.fillStyle = "rgba(201, 146, 56, 0.4)";
-  ctx.fillRect(w * 0.12, 0, 2, h);
-  ctx.fillRect(w * 0.88, 0, 2, h);
-
-  // Giant Baron Corvus silhouette
-  const perchY = h * 0.63;
-  drawCorvusSilhouette(ctx, w * 0.5, perchY, Math.min(h * 0.48, w * 0.47), t);
-
-  // Belfry ledge
-  ctx.fillStyle = "#0d1218";
-  ctx.fillRect(0, perchY, w, h - perchY);
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(0, perchY, w, 4);
-  ctx.fillStyle = "#070a0d";
-  for (let i = 0; i < 6; i += 1) {
-    ctx.fillRect((i * w) / 6, perchY + 10, w / 6 - 2, h * 0.06);
-  }
-
-  // Tiny heroes looking up
-  drawFoxySilhouette(ctx, w * 0.16, perchY + 2, 30, 1);
-  drawHamsySilhouette(ctx, w * 0.28, perchY + 2, 23, 1);
-
-  // Hanging bell on the right
-  const bx = w * 0.86;
-  const by = h * 0.14;
-  ctx.strokeStyle = BRASS;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(bx, 0);
-  ctx.lineTo(bx, by);
-  ctx.stroke();
-  ctx.fillStyle = "#3a2a1c";
-  ctx.beginPath();
-  ctx.moveTo(bx - 9, by + 14);
-  ctx.quadraticCurveTo(bx - 10, by, bx, by);
-  ctx.quadraticCurveTo(bx + 10, by, bx + 9, by + 14);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillRect(bx - 11, by + 13, 22, 4);
-
-  // Drifting feathers
-  ctx.fillStyle = "rgba(6, 10, 15, 0.85)";
-  for (let i = 0; i < 3; i += 1) {
-    const fx = w * (0.18 + i * 0.28) + Math.sin(t * 1.2 + i * 2) * 10;
-    const fy = h * (0.3 + i * 0.12) + Math.sin(t * 1.6 + i) * 6;
-    ctx.beginPath();
-    ctx.ellipse(fx, fy, 5, 2, t * 0.6 + i, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-// ---------------- Scene 4: Gearworks Descent ----------------
-
-function drawGearworksDescent(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  t: number,
-): void {
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "#120f24");
-  sky.addColorStop(0.55, "#221b3f");
-  sky.addColorStop(0.85, "#1b1428");
-  sky.addColorStop(1, "#321a1e");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-
-  // Ember underglow
-  const ember = ctx.createLinearGradient(0, h * 0.55, 0, h);
-  ember.addColorStop(0, "rgba(229, 120, 44, 0)");
-  ember.addColorStop(1, "rgba(255, 110, 42, 0.26)");
-  ctx.fillStyle = ember;
-  ctx.fillRect(0, h * 0.55, w, h * 0.45);
-
-  // Distant foundry silhouettes
-  ctx.fillStyle = "#241d38";
-  for (let i = 0; i < 5; i += 1) {
-    const sx = w * (0.02 + i * 0.22);
-    const topY = h * (0.18 + (i % 3) * 0.08);
-    ctx.fillRect(sx, topY, w * 0.12, h - topY);
-    ctx.fillRect(sx - w * 0.02, topY + h * 0.06, w * 0.16, h * 0.03);
-  }
-
-  // Large background cogs
-  drawGear(ctx, w * 0.2, h * 0.36, Math.min(w * 0.17, 64), 14, t * 0.16, "#2b2038", "#4d3632", 2, "#171322");
-  drawGear(ctx, w * 0.82, h * 0.42, Math.min(w * 0.15, 56), 12, -t * 0.2 + 0.2, "#32243a", "#66432e", 2, "#171322");
-  drawGear(ctx, w * 0.5, h * 0.53, Math.min(w * 0.12, 46), 10, t * 0.12 + 0.5, "#291f36", "#543a2e", 2, "#171322");
-
-  // Vertical brass conduits
-  ctx.fillStyle = "#3c2d36";
-  ctx.fillRect(w * 0.06, 0, w * 0.05, h);
-  ctx.fillRect(w * 0.89, 0, w * 0.05, h);
-  ctx.fillStyle = "#5e3d28";
-  for (let y = 10; y < h; y += 46) {
-    ctx.fillRect(w * 0.05, y, w * 0.07, 6);
-    ctx.fillRect(w * 0.88, y + 20, w * 0.07, 6);
-  }
-  ctx.fillStyle = "rgba(229, 156, 60, 0.5)";
-  ctx.fillRect(w * 0.06, 0, 2, h);
-  ctx.fillRect(w * 0.93, 0, 2, h);
-
-  // Polarity coils
-  drawPolarityPillar(ctx, w * 0.16, h * 0.28, h * 0.36, "#4aa8ff", t);
-  drawPolarityPillar(ctx, w * 0.84, h * 0.24, h * 0.4, "#e59c3c", t);
-
-  // Descending stair silhouette (upper-left down to platform)
-  ctx.fillStyle = "#1b1526";
-  ctx.beginPath();
-  ctx.moveTo(0, h * 0.42);
-  for (let i = 0; i < 4; i += 1) {
-    const sx = i * w * 0.12;
-    const sy = h * (0.42 + i * 0.055);
-    ctx.lineTo(sx + w * 0.1, sy);
-    ctx.lineTo(sx + w * 0.1, sy + h * 0.03);
-    ctx.lineTo(sx + w * 0.12, sy + h * 0.03);
-  }
-  ctx.lineTo(w * 0.5, h * 0.64);
-  ctx.lineTo(w * 0.5, h);
-  ctx.lineTo(0, h);
-  ctx.closePath();
-  ctx.fill();
-
-  // Landing / catwalk where the heroes descend
-  const catY = h * 0.62;
-  ctx.fillStyle = "#241b30";
-  ctx.fillRect(w * 0.22, catY, w * 0.5, h * 0.05);
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(w * 0.22, catY, w * 0.5, 3);
-
-  // Heroes descending
-  drawFoxySilhouette(ctx, w * 0.34, catY + 2, 40, 1);
-  drawHamsySilhouette(ctx, w * 0.48, catY + 2, 32, 1);
-
-  // Hand lantern glow
-  const lx = w * 0.52;
-  const ly = catY - h * 0.08;
-  const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 54);
-  lg.addColorStop(0, "rgba(255, 212, 82, 0.42)");
-  lg.addColorStop(1, "rgba(255, 212, 82, 0)");
-  ctx.fillStyle = lg;
-  ctx.beginPath();
-  ctx.arc(lx, ly, 54, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = AMBER;
-  ctx.fillRect(lx - 3, ly - 4, 6, 8);
-
-  // Steam puffs
-  for (let i = 0; i < 4; i += 1) {
-    const px = w * (0.24 + i * 0.17) + Math.sin(t * 0.7 + i) * 8;
-    const py = h * (0.52 - ((t * 0.05 + i * 0.21) % 0.3) + i * 0.03);
-    ctx.fillStyle = `rgba(207, 216, 224, ${0.1 + (i % 2) * 0.05})`;
-    ctx.beginPath();
-    ctx.arc(px, py, 12 + (i % 3) * 6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Foreground machinery beams
-  ctx.fillStyle = "#140f1c";
-  ctx.fillRect(0, h * 0.74, w, h * 0.26);
-  ctx.fillStyle = "#2a2033";
-  for (let i = 0; i < 4; i += 1) {
-    ctx.fillRect(w * (0.08 + i * 0.24), h * 0.74, w * 0.04, h * 0.26);
-  }
-}
-
-// ---------------- Scene 5: Gearworks Core ----------------
-
-function drawGearworksCore(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  t: number,
-): void {
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "#120f24");
-  sky.addColorStop(0.55, "#221b3f");
-  sky.addColorStop(0.86, "#1b1428");
-  sky.addColorStop(1, "#321a1e");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-
-  const cx = w * 0.5;
-  const cy = h * 0.35;
-  const coreR = Math.min(w * 0.25, h * 0.2);
-
-  // Warm radial furnace glow
-  const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, coreR * 2.4);
-  glow.addColorStop(0, "rgba(255, 212, 82, 0.42)");
-  glow.addColorStop(0.45, "rgba(255, 150, 60, 0.16)");
-  glow.addColorStop(1, "rgba(255, 150, 60, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, w, h);
-
-  // Radial conduits behind the heart
-  ctx.strokeStyle = "#33262f";
-  ctx.lineWidth = Math.max(4, w * 0.018);
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i / 8) * Math.PI * 2 + 0.2;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * coreR * 0.8, cy + Math.sin(a) * coreR * 0.8);
-    ctx.lineTo(cx + Math.cos(a) * w * 0.75, cy + Math.sin(a) * h * 0.75);
-    ctx.stroke();
-  }
-
-  // Interlocking gear cluster
-  drawGear(ctx, cx, cy, coreR * 1.55, 18, t * 0.18, "#241d38", "#5e3d28", 3, "#151020");
-  drawGear(ctx, cx - coreR * 1.25, cy + coreR * 0.25, coreR * 0.72, 12, -t * 0.3, "#2b2038", "#4d3632", 2, "#151020");
-  drawGear(ctx, cx + coreR * 1.25, cy - coreR * 0.15, coreR * 0.64, 11, t * 0.34, "#32243a", "#66432e", 2, "#151020");
-  drawGear(ctx, cx - coreR * 1.05, cy - coreR * 0.85, coreR * 0.5, 10, t * 0.26 + 0.4, "#291f36", "#543a2e", 2, "#151020");
-  drawGear(ctx, cx + coreR * 1.05, cy + coreR * 0.8, coreR * 0.55, 10, -t * 0.24 + 0.2, "#352639", "#784d2c", 2, "#151020");
-
-  // Inner brass ring + glowing Sunseed Core
-  drawGear(ctx, cx, cy, coreR * 0.95, 14, -t * 0.5, "#3a2a24", BRASS, 2, "#1a1210");
-  const pulse = 0.82 + 0.18 * Math.sin(t * 3);
-  const orbR = coreR * 0.58 * pulse;
-  const cg = ctx.createRadialGradient(
-    cx - coreR * 0.15,
-    cy - coreR * 0.15,
-    coreR * 0.05,
-    cx,
-    cy,
-    Math.max(1, orbR),
-  );
-  cg.addColorStop(0, "#fff6d0");
-  cg.addColorStop(0.45, "#ffd452");
-  cg.addColorStop(1, "#c9862a");
-  ctx.fillStyle = cg;
-  ctx.beginPath();
-  ctx.arc(cx, cy, orbR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(60, 199, 178, 0.75)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, coreR * 0.72, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Orbiting sunseed motes
-  ctx.fillStyle = "rgba(255, 232, 160, 0.7)";
-  for (let i = 0; i < 8; i += 1) {
-    const a = t * 0.4 + (i * Math.PI) / 4;
-    ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * coreR * 0.82, cy + Math.sin(a) * coreR * 0.82, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Polarity coils left/right
-  drawPolarityPillar(ctx, w * 0.1, h * 0.2, h * 0.42, "#4aa8ff", t);
-  drawPolarityPillar(ctx, w * 0.9, h * 0.2, h * 0.42, "#e59c3c", t);
-
-  // Steam puffs
-  for (let i = 0; i < 3; i += 1) {
-    const px = w * (0.3 + i * 0.2) + Math.sin(t * 0.8 + i) * 8;
-    const py = h * (0.48 - ((t * 0.04 + i * 0.18) % 0.24));
-    ctx.fillStyle = `rgba(207, 216, 224, ${0.08 + (i % 2) * 0.04})`;
-    ctx.beginPath();
-    ctx.arc(px, py, 14 + i * 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Foreground catwalk
-  const catY = h * 0.63;
-  ctx.fillStyle = "#120e1a";
-  ctx.fillRect(0, catY, w, h - catY);
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(0, catY, w, 4);
-  ctx.fillStyle = "#241b30";
-  for (let i = 0; i < 6; i += 1) {
-    ctx.fillRect(w * (0.05 + i * 0.17), catY + 14, 5, h * 0.12);
-  }
-  ctx.fillRect(0, catY + 14, w, 3);
-
-  // Tiny heroes on catwalk
-  drawFoxySilhouette(ctx, w * 0.26, catY + 2, 42, 1);
-  drawHamsySilhouette(ctx, w * 0.4, catY + 2, 34, 1);
-
-  // Foreground pipe edges
-  ctx.fillStyle = "#1a1424";
-  ctx.fillRect(0, h * 0.8, w, h * 0.2);
 }
