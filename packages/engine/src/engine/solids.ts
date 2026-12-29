@@ -74,33 +74,123 @@ export function getActiveSolids(state: GameState, who?: CharacterId): Rect[] {
   return solids;
 }
 
+/** Maximum displacement per collision substep (px) so fast bodies cannot tunnel thin solids. */
+export const MAX_COLLISION_SUBSTEP = 6;
+
+export interface SweepCollisionResult {
+  hitX: boolean;
+  hitY: boolean;
+  onGround: boolean;
+}
+
+function sweepAxis(
+  body: Rect,
+  step: number,
+  solids: Rect[],
+  axis: "x" | "y",
+): { hit: boolean; onGround: boolean } {
+  if (step === 0) return { hit: false, onGround: false };
+
+  const prev = axis === "x" ? body.x : body.y;
+  const size = axis === "x" ? body.w : body.h;
+  const next = prev + step;
+  const sweep: Rect =
+    axis === "x"
+      ? {
+          x: Math.min(prev, next),
+          y: body.y,
+          w: size + Math.abs(step),
+          h: body.h,
+        }
+      : {
+          x: body.x,
+          y: Math.min(prev, next),
+          w: body.w,
+          h: size + Math.abs(step),
+        };
+  const prevRect: Rect =
+    axis === "x"
+      ? { x: prev, y: body.y, w: body.w, h: body.h }
+      : { x: body.x, y: prev, w: body.w, h: body.h };
+
+  if (axis === "x") body.x = next;
+  else body.y = next;
+
+  let hit = false;
+  let onGround = false;
+  for (const s of solids) {
+    if (!rectsOverlap(sweep, s)) continue;
+    hit = true;
+    if (rectsOverlap(prevRect, s)) {
+      // Already embedded: eject to the nearest face, never snap across the solid.
+      if (axis === "x") {
+        const center = body.x + body.w / 2;
+        body.x = center <= s.x + s.w / 2 ? s.x - body.w : s.x + s.w;
+      } else {
+        const center = body.y + body.h / 2;
+        if (center <= s.y + s.h / 2) {
+          body.y = s.y - body.h;
+          onGround = true;
+        } else {
+          body.y = s.y + s.h;
+        }
+      }
+    } else if (axis === "x") {
+      if (step > 0) body.x = Math.min(body.x, s.x - body.w);
+      else body.x = Math.max(body.x, s.x + s.w);
+    } else if (step > 0) {
+      body.y = Math.min(body.y, s.y - body.h);
+      onGround = true;
+    } else {
+      body.y = Math.max(body.y, s.y + s.h);
+    }
+  }
+  return { hit, onGround };
+}
+
+/**
+ * Sweeps a rect by `(dx, dy)` in substeps of at most `MAX_COLLISION_SUBSTEP` px,
+ * resolving X then Y against solids and rejecting cross-barrier snaps.
+ */
+export function sweepRectAgainstSolids(
+  body: Rect,
+  dx: number,
+  dy: number,
+  solids: Rect[],
+): SweepCollisionResult {
+  let hitX = false;
+  let hitY = false;
+  let onGround = false;
+  const steps = Math.max(
+    1,
+    Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / MAX_COLLISION_SUBSTEP),
+  );
+  const stepDx = dx / steps;
+  const stepDy = dy / steps;
+
+  for (let i = 0; i < steps; i += 1) {
+    const xr = sweepAxis(body, stepDx, solids, "x");
+    if (xr.hit) hitX = true;
+    const yr = sweepAxis(body, stepDy, solids, "y");
+    if (yr.hit) hitY = true;
+    if (yr.onGround) onGround = true;
+  }
+  return { hitX, hitY, onGround };
+}
+
 /** Resolves horizontal then vertical AABB movement against solid colliders. */
 export function moveAndCollide(
   body: Rect & { vx: number; vy: number; onGround: boolean },
   solids: Rect[],
   dt: number,
 ): void {
-  body.x += body.vx * dt;
-  for (const s of solids) {
-    if (rectsOverlap(body, s)) {
-      if (body.vx > 0) body.x = s.x - body.w;
-      else if (body.vx < 0) body.x = s.x + s.w;
-      body.vx = 0;
-    }
-  }
-
-  body.y += body.vy * dt;
-  body.onGround = false;
-  for (const s of solids) {
-    if (rectsOverlap(body, s)) {
-      if (body.vy > 0) {
-        body.y = s.y - body.h;
-        body.vy = 0;
-        body.onGround = true;
-      } else if (body.vy < 0) {
-        body.y = s.y + s.h;
-        body.vy = 0;
-      }
-    }
-  }
+  const result = sweepRectAgainstSolids(
+    body,
+    body.vx * dt,
+    body.vy * dt,
+    solids,
+  );
+  if (result.hitX) body.vx = 0;
+  if (result.hitY) body.vy = 0;
+  body.onGround = result.onGround;
 }

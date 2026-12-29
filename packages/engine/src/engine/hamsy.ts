@@ -16,6 +16,7 @@ import {
   getActiveSolids,
   moveAndCollide,
   rectsOverlap,
+  sweepRectAgainstSolids,
 } from "./solids.js";
 
 /**
@@ -34,9 +35,10 @@ export function stepHamsy(
 
   h.invulnTimer = Math.max(0, h.invulnTimer - dt);
 
+  const hamsySolids = getActiveSolids(state, "hamsy");
+
   if (h.onFoxyHead && f.dashTimer <= 0 && !f.swingRopeId) {
-    h.x += foxyDx;
-    h.y += foxyDy;
+    sweepRectAgainstSolids(h, foxyDx, foxyDy, hamsySolids);
   }
   h.onFoxyHead = false;
 
@@ -45,8 +47,6 @@ export function stepHamsy(
     h.facing = hMove > 0 ? 1 : -1;
     h.animTime += dt * 12;
   }
-
-  const hamsySolids = getActiveSolids(state, "hamsy");
 
   // Compact Ball Roll
   if (hamsyIn.ability1) {
@@ -58,16 +58,21 @@ export function stepHamsy(
     }
     h.rollAngle += h.vx * dt * 0.08;
   } else if (h.rolling) {
-    const standRect: Rect = {
-      x: h.x - (HAMSY_W - h.w) / 2,
-      y: h.y + h.h - HAMSY_H,
-      w: HAMSY_W,
-      h: HAMSY_H,
-    };
-    if (!hamsySolids.some((s) => rectsOverlap(standRect, s))) {
-      h.y -= HAMSY_H - h.h;
-      h.w = HAMSY_W;
-      h.h = HAMSY_H;
+    const standY = h.y + h.h - HAMSY_H;
+    const standCandidates: Rect[] = [
+      // Centered, left-aligned, then right-aligned against the rolled footprint.
+      { x: h.x - (HAMSY_W - h.w) / 2, y: standY, w: HAMSY_W, h: HAMSY_H },
+      { x: h.x, y: standY, w: HAMSY_W, h: HAMSY_H },
+      { x: h.x - (HAMSY_W - h.w), y: standY, w: HAMSY_W, h: HAMSY_H },
+    ];
+    const standRect = standCandidates.find(
+      (candidate) => !hamsySolids.some((s) => rectsOverlap(candidate, s)),
+    );
+    if (standRect) {
+      h.x = standRect.x;
+      h.y = standRect.y;
+      h.w = standRect.w;
+      h.h = standRect.h;
       h.rolling = false;
     }
   }
