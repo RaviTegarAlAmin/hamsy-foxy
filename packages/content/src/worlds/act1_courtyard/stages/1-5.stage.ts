@@ -140,12 +140,16 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     },
     {
       id: "1-5-block-6-summit",
-      name: "Nut-Jetpack Summit Lock & Bird-Anchor Vault",
-      zoneX: [2736, 3200],
-      foxyExclusiveRole: "Swing across the 260px uphill Bird-Anchor chasm, decoy Crow Sentry 2, and hold Summit P1 Plate to extend Summit Bridge",
-      hamsyExclusiveRole: "Grab Fuel Acorn Nut 2, Nut-Jetpack to the high Summit Lock to wake Bird-Anchor 2, then cross Summit Bridge to Exit",
-      exactSolution: "Hamsy Nut-Jetpacks to Summit Lever -> wakes Bird-Anchor 2 -> Foxy swings 260px chasm and holds Summit Plate -> Hamsy crosses to Twin-Key Exit",
-      softlockGuard: "260px uphill chasm blocks Shadow Dash bypass; Fuel Nut regrows after Hamsy lands empty",
+      name: "Chained Bird-Wire + Head-Stand Nut-Jetpack Summit Vault",
+      zoneX: [2420, 3200],
+      foxyExclusiveRole:
+        "Swing Bird-Wire #1 [E] from Summit Landing up 92px onto Mid-Perch, Fox Toss / head-stand Hamsy onto the Launch Lip, then after the Summit Lever wakes Bird-Wire #2, chain-swing Bird-Wire #2 across the 328px chasm to Exit Vault and hold Summit P1 Plate",
+      hamsyExclusiveRole:
+        "Grab Fuel Acorn Nut #1, Nut-Jetpack 92px to Mid-Perch, mount Foxy's head (+52px head-stand boost) / Fox Toss onto the 72px Launch Lip, grab Fuel Acorn Nut #2, chain-fire a second Nut-Jetpack 172px to the Summit Lock Vault (244px above Mid-Perch floor — unreachable from the floor alone), crank the Summit Lever to wake Bird-Wire #2, drop back to Mid-Perch, and cross the Summit Bridge to Exit",
+      exactSolution:
+        "Hamsy Nut-Jetpacks to Mid-Perch -> Foxy swings Bird-Wire #1 to Mid-Perch and Fox Tosses Hamsy up to the Launch Lip -> Hamsy collects Nut #2 and fires Nut-Jetpack #2 to Summit Lock Vault -> cranks Summit Lever (wakes Bird-Wire #2) -> drops to Mid-Perch -> Foxy chain-swings Bird-Wire #2 to Exit Vault, holds Summit Plate -> Hamsy crosses Summit Bridge -> both reach Twin-Key Exit",
+      softlockGuard:
+        "328px chasm exceeds Shadow Dash reach; Mid-Perch sits 92px above Summit Landing (beyond Foxy jump) so Bird-Wire #1 is mandatory and wakes Bird-Wire #2; Launch Lip sits 72px above Mid-Perch (beyond Hamsy jump) while Summit Lock Vault is 244px above Mid-Perch floor (beyond the 235.75px solo Jetpack cap); Fuel Nuts regrow cleanly",
     },
   ],
   spawnFoxy: { x: 44, y: 1120 },
@@ -212,10 +216,15 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     { x: 2576, y: 576, w: 84, h: 16, kind: "stone" },
     { x: 2354, y: 492, w: 84, h: 16, kind: "stone" },
     { x: 2648, y: 412, w: 84, h: 16, kind: "stone" },
-    // Summit Landing + Nut-Jetpack High Lock Alcove
-    { x: 2736, y: 412, w: 84, h: 22, kind: "mossy" },
-    { x: 2644, y: 248, w: 108, h: 20, kind: "mossy" },
-    // Summit Exit Vault (260px uphill chasm across x=2820..3080)
+    // Summit Landing (84px wide deck 92px BELOW the switchback rest at y=412; 184px below Mid-Perch -> beyond Fox Toss 174px cap, so Hamsy must Nut-Jetpack #1 while Foxy uses Bird-Wire #1)
+    { x: 2804, y: 504, w: 84, h: 22, kind: "mossy" },
+    // Mid-Perch floor (108px above plat-40, right edge 2696 clears plat-40 takeoff edge 2702..2732)
+    { x: 2540, y: 304, w: 156, h: 16, kind: "stone" },
+    // 56px Launch Lip above Mid-Perch floor (beyond Hamsy jump; reached via Foxy head-stand +52px / Fox Toss)
+    { x: 2556, y: 248, w: 80, h: 56, kind: "stone" },
+    // Summit Lock Vault (172px above Launch Lip; 228px above Mid-Perch floor; 32px clean ascent gap)
+    { x: 2380, y: 76, w: 144, h: 20, kind: "stone" },
+    // Summit Exit Vault (328px chasm across x=2752..3080, crossed via chained Bird-Wire #2 + Summit Bridge)
     { x: 3080, y: 392, w: 100, h: 968, kind: "mossy" },
   ],
   gearBridges: [
@@ -230,9 +239,9 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     },
     {
       id: "bridge-summit-1",
-      x: 2820,
+      x: 2760,
       y: 404,
-      w: 260,
+      w: 320,
       h: 18,
       controlledBy: ["plate-foxy-summit"],
       defaultExtended: false,
@@ -267,7 +276,7 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
   valves: [
     { id: "valve-belfry-1", x: 1284, y: 860, kind: "valve", label: "BIRD ANCHOR 1" },
     { id: "valve-belfry-2", x: 2012, y: 760, kind: "lever", label: "REUNION BRIDGE" },
-    { id: "valve-summit-1", x: 2680, y: 248, kind: "lever", label: "SUMMIT BIRD" },
+    { id: "valve-summit-1", x: 2456, y: 76, kind: "lever", label: "SUMMIT BIRD 2" },
   ],
   plates: [
     { id: "plate-foxy-1", x: 996, y: 1232, w: 48, h: 8, weightRule: "foxy" },
@@ -284,8 +293,15 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     },
     {
       id: "rope-summit-2",
-      x: 2950,
-      y: 256,
+      x: 2792,
+      y: 228,
+      ropeLength: 145,
+      unlockedBy: ["valve-summit-1"],
+    },
+    {
+      id: "rope-summit-3",
+      x: 2926,
+      y: 252,
       ropeLength: 180,
       unlockedBy: ["valve-summit-1"],
     },
@@ -326,13 +342,14 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
   ],
   fuelNuts: [
     { id: "nut-flue-1", x: 1176, y: 984 },
-    { id: "nut-summit-1", x: 2796, y: 394 },
+    { id: "nut-summit-1", x: 2846, y: 486 },
+    { id: "nut-summit-2", x: 2596, y: 230 },
   ],
   checkpoints: [
     { id: "cp-1-5-foundry", x: 594, y: 1176 },
     { id: "cp-1-5-split", x: 866, y: 1000 },
     { id: "cp-1-5-reunion", x: 2280, y: 864 },
-    { id: "cp-1-5-summit", x: 2758, y: 412 },
+    { id: "cp-1-5-summit", x: 2690, y: 412 },
   ],
   exitGate: { x: 3132, y: 324, w: 40, h: 68 },
   hints: [
@@ -340,7 +357,9 @@ export const ACT1_STAGE_5_LEVEL: LevelDef = {
     { x: 928, y: 952, text: "HEAVY DROP TRAPDOOR -> Foxy drops below; Hamsy vents above!" },
     { x: 1955, y: 986, text: "CROW WATCHER! Foxy: Drop Decoy [F] -> Hold P1 Plate for Hamsy!" },
     { x: 2460, y: 804, text: "LIVING SWITCHBACK -> Decoy Swoop-Birds [F] & time flip-traps!" },
-    { x: 2798, y: 374, text: "HAMSY: Nut-Jetpack to Summit Lever! · FOXY: Swing Bird-Anchor!" },
+    { x: 2740, y: 478, text: "HAMSY: Drop to lower Summit Landing -> grab Nut #1 -> Jetpack 184px to Mid-Perch! · FOXY: Swing Bird-Wire #1 from the switchback rest to Mid-Perch, then Fox Toss / Head-Stand Hamsy onto the Launch Lip!" },
+    { x: 2588, y: 304, text: "CHAIN COMBO: Head-Stand / Fox Toss to Lip -> Nut #2 -> Jetpack to Summit Lever (unreachable from floor alone)!" },
+    { x: 3000, y: 350, text: "FOXY: Chain-swing Bird-Wire #2 to Exit Vault & hold P1 Plate so Hamsy can cross the Summit Bridge!" },
   ],
   banter: [
     {
