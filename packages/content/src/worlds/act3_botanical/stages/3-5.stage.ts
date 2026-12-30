@@ -25,25 +25,45 @@ const BOTANICAL_3_5: BotanicalConservatoryProps = {
       y: 740,
       w: 30,
       h: 60,
-      dir: "right",
-      allowedDirs: ["right", "up"],
+      dir: "down",
+      allowedDirs: ["down", "right"],
       role: "foxy",
     },
     {
       id: "prism-3-5-c",
+      x: 960,
+      y: 740,
+      w: 30,
+      h: 60,
+      dir: "up",
+      allowedDirs: ["up"],
+      role: "foxy",
+    },
+    {
+      id: "prism-3-5-d",
       x: 1095,
       y: 560,
       w: 30,
       h: 60,
-      dir: "right",
-      allowedDirs: ["right", "up"],
+      dir: "down",
+      allowedDirs: ["down", "right"],
+      role: "foxy",
+    },
+    {
+      id: "prism-3-5-e",
+      x: 1210,
+      y: 560,
+      w: 30,
+      h: 60,
+      dir: "up",
+      allowedDirs: ["up"],
       role: "foxy",
     },
   ],
   solarBlooms: [
     {
       id: "bloom-3-5-a",
-      x: 866,
+      x: 961,
       y: 660,
       w: 28,
       h: 30,
@@ -52,7 +72,7 @@ const BOTANICAL_3_5: BotanicalConservatoryProps = {
     },
     {
       id: "bloom-3-5-b",
-      x: 1097,
+      x: 1211,
       y: 470,
       w: 28,
       h: 30,
@@ -63,8 +83,8 @@ const BOTANICAL_3_5: BotanicalConservatoryProps = {
   sapNozzles: [
     {
       id: "nozzle-3-5-a",
-      x: 540,
-      y: 890,
+      x: 520,
+      y: 942,
       w: 34,
       h: 22,
       targetId: "sig-3-5-sap-a",
@@ -74,7 +94,7 @@ const BOTANICAL_3_5: BotanicalConservatoryProps = {
   sapPads: [
     {
       id: "pad-3-5-floor",
-      x: 640,
+      x: 644,
       y: 1090,
       w: 44,
       h: 10,
@@ -85,8 +105,8 @@ const BOTANICAL_3_5: BotanicalConservatoryProps = {
     },
     {
       id: "pad-3-5-balcony",
-      x: 596,
-      y: 910,
+      x: 576,
+      y: 954,
       w: 44,
       h: 10,
       bounceVy: -700,
@@ -153,25 +173,25 @@ export const ACT3_STAGE_5_LEVEL: LevelDef = {
   themeId: BOTANICAL_THEME_ID,
   worldWidth: 2600,
   worldHeight: 1200,
-  jetpackUnlocked: true,
+  jetpackUnlocked: false,
   puzzleFlow: [
     {
       id: "3-5-block-a",
-      name: "Fuel-Acorn Balcony & Pressurized Bounce-Sap Split",
+      name: "Head-Boost Balcony & Pressurized Bounce-Sap Split",
       zoneX: [20, 700],
-      foxyExclusiveRole: "Wait on the floor deck for Hamsy to pressurize pad-3-5-floor, then bounce up to Spire Ledge 1",
-      hamsyExclusiveRole: "Collect the Fuel Acorn Nut, Nut-Jetpack 180px up to the balcony, press Sap Nozzle A, and bounce to Spire Ledge 1",
-      exactSolution: "Hamsy grabs nut-3-5-a -> Nut-Jetpacks to balcony y=920 -> activates nozzle-3-5-a -> pad-3-5-floor + pad-3-5-balcony pressurize -> both Bounce-Sap to static ledge y=860",
-      softlockGuard: "Balcony and floor give separate bounce pads; the 180px Nut-Jetpack shaft is unobstructed and Hamsy remains the only nozzle user",
+      foxyExclusiveRole: "Fox-Toss Hamsy from the floor up onto the high balcony (136px rise, beyond both solo jumps), then bounce off pad-3-5-floor to Spire Ledge 1",
+      hamsyExclusiveRole: "Take Foxy's head-boost onto the balcony, press nozzle-3-5-a to latch sig-3-5-sap-a, and bounce off pad-3-5-balcony to Spire Ledge 1",
+      exactSolution: "Both start on floor y=1100 -> Foxy Fox-Tosses Hamsy onto the balcony y=964 (136px rise) -> Hamsy activates nozzle-3-5-a -> pad-3-5-floor + pad-3-5-balcony pressurize -> Foxy bounces off floor pad and Hamsy off balcony pad to static Ledge 1 y=860",
+      softlockGuard: "Balcony sits 136px above the floor (> Foxy jump 87px and Hamsy jump 62px) and has no Fuel Nut, so Hamsy must take Foxy's Fox Toss head-boost; balcony and floor provide separate bounce pads",
     },
     {
       id: "3-5-block-b",
-      name: "Two-Bounce Sun-Prism Gallery & Bounce-Sap Chain",
+      name: "Chained Sun-Prism Gallery & Bounce-Sap Ladder",
       zoneX: [700, 1250],
-      foxyExclusiveRole: "Rotate prism-3-5-b for the two-crystal beam into bloom-3-5-a, bounce pad-3-5-sun to Ledge 2, then rotate prism-3-5-c up to light bloom-3-5-b",
-      hamsyExclusiveRole: "Bounce off pad-3-5-sun to Ledge 2, wait for Foxy to pressurize pad-3-5-upper, then bounce to Ledge 3",
-      exactSolution: "Foxy rotates prism-3-5-b up -> 2-bounce Sun-Prism lights bloom-3-5-a -> pad-3-5-sun opens -> both bounce to Ledge 2 y=620 -> Foxy rotates prism-3-5-c up -> bloom-3-5-b opens pad-3-5-upper -> both bounce to Ledge 3 y=380",
-      softlockGuard: "Static stone rest ledges at y=860 and y=620 reset every kinetic and pad chain; prism-3-5-a filters Foxy interaction to prism-3-5-b",
+      foxyExclusiveRole: "Rotate prism-3-5-b down -> right so the 3-crystal chain A -> B -> C routes the beam up to bloom-3-5-a, bounce pad-3-5-sun to Ledge 2, then rotate prism-3-5-d down -> right to route through prism-3-5-e up to bloom-3-5-b",
+      hamsyExclusiveRole: "Bounce off pad-3-5-sun to Ledge 2, wait for Foxy's prism-3-5-e bloom to pressurize pad-3-5-upper, then bounce to Ledge 3",
+      exactSolution: "Foxy rotates prism-3-5-b down -> right -> 3-prism Sun beam lights bloom-3-5-a -> pad-3-5-sun opens -> both bounce to Ledge 2 y=620 -> Foxy rotates prism-3-5-d down -> right -> 3-prism Sun beam lights bloom-3-5-b -> pad-3-5-upper opens -> both bounce to Ledge 3 y=380",
+      softlockGuard: "Static stone rest ledges at y=860 and y=620 reset every kinetic and pad chain; prism-3-5-a filters Foxy interaction to prism-3-5-b and fixed relays C/E only light blooms when B/D route the beam",
     },
     {
       id: "3-5-block-c",
@@ -199,23 +219,30 @@ export const ACT3_STAGE_5_LEVEL: LevelDef = {
     { x: 2580, y: 0, w: 20, h: 1200, kind: "stone" },
     { x: 0, y: 0, w: 2600, h: 20, kind: "stone" },
 
-    // Block A: floor, Hamsy Nut-Jetpack balcony, and Spire Ledge 1
+    // Block A: floor, Fox-Toss head-boost balcony, and Spire Ledge 1
     { x: 20, y: 1100, w: 680, h: 100, kind: "stone" },
-    { x: 500, y: 920, w: 140, h: 20, kind: "stone" },
+    { x: 460, y: 964, w: 160, h: 20, kind: "stone" },
     { x: 780, y: 860, w: 160, h: 20, kind: "stone" },
 
     // Block B: static glasshouse ledges between Bounce-Sap chains
     { x: 1040, y: 620, w: 150, h: 20, kind: "stone" },
     { x: 1280, y: 380, w: 150, h: 20, kind: "stone" },
 
-    // Block C: Stable-Plate Kinetic ladder (static stone rest ledges w>=140)
+    // Block C: Stable-Plate Kinetic ladder
     { x: 1600, y: 300, w: 140, h: 20, kind: "stone" },
     { x: 1900, y: 220, w: 140, h: 20, kind: "stone" },
     { x: 1960, y: 20, w: 18, h: 132, kind: "stone" },
   ],
   gearBridges: [],
   brassGates: [
-    { id: "gate-3-5-crown", x: 1960, y: 152, w: 18, h: 68, controlledBy: ["valve-3-5-crown"] },
+    {
+      id: "gate-3-5-crown",
+      x: 1960,
+      y: 152,
+      w: 18,
+      h: 68,
+      controlledBy: ["valve-3-5-crown"],
+    },
   ],
   valves: [
     { id: "valve-3-5-crown", x: 1930, y: 220, kind: "lever", label: "SPIRE CROWN" },
@@ -226,14 +253,12 @@ export const ACT3_STAGE_5_LEVEL: LevelDef = {
   sentries: [],
   sunseeds: [
     { id: "3-5-a", x: 260, y: 1094 },
-    { id: "3-5-b", x: 560, y: 914 },
+    { id: "3-5-b", x: 558, y: 958 },
     { id: "3-5-c", x: 900, y: 854 },
     { id: "3-5-d", x: 1110, y: 614 },
     { id: "3-5-e", x: 1950, y: 214 },
   ],
-  fuelNuts: [
-    { id: "nut-3-5-a", x: 400, y: 1072 },
-  ],
+  fuelNuts: [],
   checkpoints: [
     { id: "cp-3-5-a", x: 140, y: 1100 },
     { id: "cp-3-5-b", x: 810, y: 860 },
@@ -243,14 +268,14 @@ export const ACT3_STAGE_5_LEVEL: LevelDef = {
   ],
   exitGate: { x: 1980, y: 152, w: 56, h: 68 },
   hints: [
-    { x: 360, y: 1010, text: "HAMSY: Grab the Fuel Acorn -> Nut-Jetpack to the balcony & pressurize Bounce-Sap!" },
-    { x: 800, y: 790, text: "FOXY: Rotate Sun-Prism B for a two-crystal chain beam!" },
+    { x: 360, y: 1010, text: "FOXY: Fox-Toss Hamsy up to the balcony so he can pressurize Bounce-Sap!" },
+    { x: 800, y: 790, text: "FOXY: Rotate prism B down -> right for the 3-crystal Sun-Prism chain!" },
     { x: 1310, y: 330, text: "Static stone rest ledges separate every kinetic plate!" },
   ],
   banter: [
     { id: "b35-1", speaker: "foxy", text: "The Prismatic Conservatory Spire! Those glass arches are taller than the whole courtyard.", triggerX: 70 },
-    { id: "b35-2", speaker: "hamsy", text: "Fuel Acorn's right here—one Nut-Jetpack hop and I'll pressurize the bounce-sap pads!", triggerX: 320 },
-    { id: "b35-3", speaker: "foxy", text: "Two crystals in the beam path—align the upper prism and watch it bloom!", triggerX: 820 },
+    { id: "b35-2", speaker: "hamsy", text: "That balcony's way too high for my jump—give me a Fox Toss head-boost!", triggerX: 320 },
+    { id: "b35-3", speaker: "foxy", text: "Three crystals in the beam path—align prism B and watch the chain bloom!", triggerX: 820 },
     { id: "b35-4", speaker: "hamsy", text: "Solid stone ledges between every timed flip and crumbling block—steady pace!", triggerX: 1310 },
     { id: "b35-5", speaker: "foxy", text: "Spire Crown! One more breath and the Conservatory Dome will be in sight.", triggerX: 1900 },
   ],
