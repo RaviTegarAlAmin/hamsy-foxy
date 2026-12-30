@@ -353,6 +353,80 @@
         color: var(--amber);
         font-weight: 700;
       }
+      .top-popover-wrap {
+        position: relative;
+        display: inline-block;
+      }
+      .top-popover-trigger {
+        border-color: var(--border);
+        color: var(--amber);
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .top-popover-trigger[aria-expanded="true"] {
+        background: #2b3845;
+        border-color: var(--amber);
+      }
+      .top-popover {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        z-index: 70;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 248px;
+        padding: 10px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: rgba(18, 27, 35, 0.98);
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
+      }
+      .level-picker-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: min(52dvh, 360px);
+        overflow-y: auto;
+      }
+      .level-world-group {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .level-world-title {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        color: var(--muted);
+      }
+      .level-world-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .level-world-row button {
+        min-width: 40px;
+        padding: 4px 8px;
+        text-align: center;
+      }
+      .level-world-row button.stage-active {
+        border-color: var(--amber);
+        color: var(--amber);
+        font-weight: 700;
+      }
+      .level-pcg-btn {
+        border-color: var(--teal);
+        color: var(--teal);
+        font-weight: 700;
+      }
+      .controls-popover {
+        min-width: 176px;
+      }
+      .controls-popover button {
+        width: 100%;
+        text-align: left;
+      }
       button,
       input {
         background: #202a33;
@@ -462,14 +536,72 @@
         gap: 10px;
       }
       .touch-dpad {
-        display: flex;
-        gap: 10px;
+        position: relative;
+        flex: 0 0 auto;
+        width: 124px;
+        height: 124px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 42%, #253743 0%, #16222b 72%);
+        border: 2px solid #5c7280;
+        box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.55);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .touch-dpad::before,
+      .touch-dpad::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        width: 0;
+        height: 0;
+        margin-top: -6px;
+        opacity: 0.45;
+      }
+      .touch-dpad::before {
+        left: 9px;
+        border-top: 6px solid transparent;
+        border-bottom: 6px solid transparent;
+        border-right: 9px solid var(--muted);
+      }
+      .touch-dpad::after {
+        right: 9px;
+        border-top: 6px solid transparent;
+        border-bottom: 6px solid transparent;
+        border-left: 9px solid var(--muted);
+      }
+      .touch-dpad.steer-left,
+      .touch-dpad.steer-right {
+        border-color: var(--teal);
+      }
+      .touch-dpad.steer-left::before,
+      .touch-dpad.steer-right::after {
+        opacity: 1;
+      }
+      .touch-stick-knob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 54px;
+        height: 54px;
+        margin: -27px 0 0 -27px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #3cc7b2 0%, #1f7f78 55%, #124c4c 100%);
+        border: 2px solid #9ff5ea;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+        transform: translate3d(0, 0, 0);
+        transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1);
+        pointer-events: none;
+        will-change: transform;
+      }
+      .touch-dpad.is-dragging .touch-stick-knob {
+        transition: none;
       }
       .touch-actions {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        gap: 8px;
+        position: relative;
+        flex: 0 0 auto;
+        width: 186px;
+        height: 160px;
       }
       .touch-btn {
         min-width: 58px;
@@ -485,9 +617,48 @@
         user-select: none;
         -webkit-user-select: none;
       }
-      .touch-btn.dpad-btn {
-        min-width: 64px;
-        font-size: 20px;
+      .touch-radial [data-touch-action] {
+        position: absolute;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 2px;
+        border-radius: 50%;
+        text-align: center;
+        line-height: 1.05;
+      }
+      .touch-radial .jump-btn {
+        right: 2px;
+        bottom: 2px;
+        width: 74px;
+        height: 74px;
+        min-width: 0;
+        min-height: 0;
+        border-width: 3px;
+        font-size: 14px;
+        letter-spacing: 0.5px;
+      }
+      .touch-radial .ability-btn {
+        width: 56px;
+        height: 56px;
+        min-width: 0;
+        min-height: 0;
+        padding: 4px;
+        font-size: 9px;
+        overflow: hidden;
+        word-break: break-word;
+      }
+      .touch-radial [data-touch-action="ability1"] {
+        left: 38px;
+        top: 86px;
+      }
+      .touch-radial [data-touch-action="ability2"] {
+        left: 54px;
+        top: 30px;
+      }
+      .touch-radial [data-touch-action="ability3"] {
+        left: 112px;
+        top: 8px;
       }
       .touch-btn.jump-btn {
         border-color: var(--amber);
@@ -650,6 +821,17 @@
           background: rgba(16, 24, 32, 0.94);
           box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
         }
+        .top-bar.drawer-open .top-popover-wrap {
+          width: 100%;
+        }
+        .top-bar.drawer-open .top-popover {
+          position: static;
+          min-width: 0;
+          width: 100%;
+          margin-top: 6px;
+          background: rgba(12, 20, 26, 0.85);
+          box-shadow: none;
+        }
         #touch-controls:not(.force-hide) {
           position: fixed;
           inset: 0;
@@ -682,37 +864,50 @@
           pointer-events: auto;
         }
         .touch-dpad {
-          gap: 6px;
-          padding: 6px;
-          border-radius: 16px;
-          background: rgba(12, 20, 26, 0.34);
-          border: 1px solid rgba(92, 114, 128, 0.4);
+          width: 112px;
+          height: 112px;
+          background: rgba(12, 20, 26, 0.4);
+          border-color: rgba(146, 178, 196, 0.55);
+          backdrop-filter: blur(4px);
+        }
+        .touch-stick-knob {
+          width: 50px;
+          height: 50px;
+          margin: -25px 0 0 -25px;
+        }
+        .touch-actions {
+          width: 176px;
+          height: 152px;
+        }
+        .touch-radial .jump-btn {
+          width: 70px;
+          height: 70px;
+        }
+        .touch-radial .ability-btn {
+          width: 54px;
+          height: 54px;
+        }
+        .touch-radial [data-touch-action="ability1"] {
+          left: 34px;
+          top: 80px;
+        }
+        .touch-radial [data-touch-action="ability2"] {
+          left: 50px;
+          top: 26px;
+        }
+        .touch-radial [data-touch-action="ability3"] {
+          left: 106px;
+          top: 6px;
         }
         .touch-btn {
           background: rgba(22, 34, 44, 0.64);
           backdrop-filter: blur(4px);
         }
-        .touch-btn.dpad-btn {
-          min-width: 66px;
-          min-height: 60px;
-        }
         .touch-btn.jump-btn {
-          min-width: 72px;
-          min-height: 68px;
-          border-radius: 999px;
           background: rgba(58, 49, 26, 0.72);
         }
         .touch-btn.ability-btn {
           background: rgba(26, 55, 58, 0.68);
-        }
-        .touch-actions [data-touch-action="ability1"] {
-          transform: translateY(-6px);
-        }
-        .touch-actions [data-touch-action="ability2"] {
-          transform: translateY(-14px);
-        }
-        .touch-actions [data-touch-action="ability3"] {
-          transform: translateY(-6px);
         }
         .room-chat-dock {
           position: fixed;
@@ -1017,20 +1212,65 @@
           <button id="room-badge" class="hidden" title="Tap to copy room code">
             ROOM: ----
           </button>
-          <span id="in-game-stage-buttons" class="stage-buttons-group"></span>
-          <button id="btn-pcg" title="Generate a new solver-verified PCG stage">
-            🎲 PCG
-          </button>
-          <button id="btn-solo-swap" title="Swap WASD solo playtest control (Tab)">
-            Solo: FOXY [Tab]
-          </button>
-          <button id="btn-mute" title="Toggle procedural SFX (M)">
-            🔊 SFX [M]
-          </button>
-          <button id="btn-touch-toggle" title="Toggle on-screen touch controls">
-            Touch Pad
-          </button>
-          <button id="btn-local">Local 2P</button>
+          <div class="top-popover-wrap">
+            <button
+              id="btn-level-picker"
+              class="top-popover-trigger"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls="level-picker-popover"
+              title="Select stage"
+            >
+              Stage 1-1 ▾
+            </button>
+            <div
+              id="level-picker-popover"
+              class="top-popover level-popover hidden"
+              role="menu"
+              aria-label="Stage select"
+            >
+              <div id="level-picker-list" class="level-picker-list"></div>
+              <button
+                id="btn-pcg"
+                class="level-pcg-btn"
+                type="button"
+                title="Generate a new solver-verified PCG stage"
+              >
+                🎲 PCG Stage
+              </button>
+            </div>
+          </div>
+          <div class="top-popover-wrap">
+            <button
+              id="btn-controls-picker"
+              class="top-popover-trigger"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls="controls-popover"
+              title="Controls and audio settings"
+            >
+              ⚙ Controls ▾
+            </button>
+            <div
+              id="controls-popover"
+              class="top-popover controls-popover hidden"
+              role="menu"
+              aria-label="Controls and audio settings"
+            >
+              <button id="btn-solo-swap" type="button" title="Swap WASD solo playtest control (Tab)">
+                Solo: FOXY [Tab]
+              </button>
+              <button id="btn-mute" type="button" title="Toggle procedural SFX (M)">
+                🔊 SFX [M]
+              </button>
+              <button id="btn-touch-toggle" type="button" title="Toggle on-screen touch controls">
+                Touch Pad
+              </button>
+              <button id="btn-local" type="button">Local 2P</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1049,15 +1289,10 @@
           <button id="touch-reset" type="button">↺ Reset Stage</button>
         </div>
         <div class="touch-pad-row">
-          <div class="touch-dpad">
-            <button class="touch-btn dpad-btn" data-touch-action="left" type="button">
-              ◀
-            </button>
-            <button class="touch-btn dpad-btn" data-touch-action="right" type="button">
-              ▶
-            </button>
+          <div class="touch-dpad" role="group" aria-label="Virtual movement stick">
+            <div class="touch-stick-knob" aria-hidden="true"></div>
           </div>
-          <div class="touch-actions">
+          <div class="touch-actions touch-radial" role="group" aria-label="Action buttons">
             <button class="touch-btn ability-btn" data-touch-action="ability1" type="button">
               DASH
             </button>

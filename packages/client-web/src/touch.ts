@@ -51,6 +51,30 @@ export function getTouchLabels(
   };
 }
 
+/** Clamp a raw thumbstick drag offset to a circular travel radius. */
+export function clampStickOffset(
+  dx: number,
+  dy: number,
+  maxRadius: number,
+): { x: number; y: number; distance: number } {
+  const distance = Math.hypot(dx, dy);
+  if (distance === 0 || distance <= maxRadius) {
+    return { x: dx, y: dy, distance };
+  }
+  const scale = maxRadius / distance;
+  return { x: dx * scale, y: dy * scale, distance: maxRadius };
+}
+
+/** Resolve horizontal stick intent outside a deadzone; vertical drag is cosmetic. */
+export function resolveStickDirection(
+  offsetX: number,
+  deadzone: number,
+): "left" | "right" | null {
+  if (offsetX < -deadzone) return "left";
+  if (offsetX > deadzone) return "right";
+  return null;
+}
+
 export function mergePlayerInput(a: PlayerInput, b: PlayerInput): PlayerInput {
   return {
     left: a.left || b.left,
@@ -64,12 +88,14 @@ export function mergePlayerInput(a: PlayerInput, b: PlayerInput): PlayerInput {
 
 /**
  * Multi-touch pointer controller for mobile / tablet play.
- * Tracks active pointer IDs per action so simultaneous thumb presses
- * (e.g., Right + Jump + Dash/Jetpack) never stick or cancel each other.
+ * Left thumb drives a clamped virtual joystick; right thumb presses radial
+ * action buttons. Tracks active pointer IDs per action so simultaneous thumb
+ * presses (e.g., Right + Jump + Dash/Jetpack) never stick or cancel each other.
  */
 export class TouchGamepad {
   private readonly pointers = new Map<number, TouchAction>();
-  private readonly dpadPointers = new Map<number, "left" | "right">();
+  private stickPointerId: number | null = null;
+  private stickDir: "left" | "right" | null = null;
   private readonly actionCounts: Record<TouchAction, number> = {
     left: 0,
     right: 0,
@@ -141,7 +167,7 @@ export class TouchGamepad {
 
   clearAll(): void {
     this.pointers.clear();
-    this.dpadPointers.clear();
+    this.resetStick();
     (Object.keys(this.actionCounts) as TouchAction[]).forEach((k) => {
       this.actionCounts[k] = 0;
     });
@@ -156,82 +182,88 @@ export class TouchGamepad {
     this.cleanups.length = 0;
   }
 
-  private syncDpadActive(
-    leftBtn: HTMLElement | null,
-    rightBtn: HTMLElement | null,
-  ): void {
-    leftBtn?.classList.toggle("active", this.actionCounts.left > 0);
-    rightBtn?.classList.toggle("active", this.actionCounts.right > 0);
+  private resetStick(knobEl?: HTMLElement | null, baseEl?: HTMLElement | null): void {
+    this.stickPointerId = null;
+    if (this.stickDir) {
+      this.actionCounts[this.stickDir] = Math.max(0, this.actionCounts[this.stickDir] - 1);
+      this.stickDir = null;
+    }
+    const knob =
+      knobEl ?? this.root.querySelector<HTMLElement>(".touch-stick-knob");
+    const base = baseEl ?? this.root.querySelector<HTMLElement>(".touch-dpad");
+    if (knob) knob.style.transform = "translate3d(0px, 0px, 0)";
+    base?.classList.remove("is-dragging", "steer-left", "steer-right");
   }
 
   private bindEvents(): void {
-    const dpadEl = this.root.querySelector<HTMLElement>(".touch-dpad");
-    const leftBtn = this.root.querySelector<HTMLButtonElement>('[data-touch-action="left"]');
-    const rightBtn = this.root.querySelector<HTMLButtonElement>('[data-touch-action="right"]');
+    const stickEl = this.root.querySelector<HTMLElement>(".touch-dpad");
+    const knobEl = this.root.querySelector<HTMLElement>(".touch-stick-knob");
 
-    if (dpadEl) {
-      const resolveDpadDir = (clientX: number): "left" | "right" => {
-        if (leftBtn && rightBtn) {
-          const lr = leftBtn.getBoundingClientRect();
-          const rr = rightBtn.getBoundingClientRect();
-          const midX = (lr.right + rr.left) / 2;
-          return clientX < midX ? "left" : "right";
+    if (stickEl) {
+      const updateStick = (clientX: number, clientY: number): void => {
+        const rect = stickEl.getBoundingClientRect();
+        const radius = Math.max(1, Math.min(rect.width, rect.height) / 2);
+        const knobRect = knobEl?.getBoundingClientRect();
+        const knobHalf = Math.max(8, (knobRect?.width ?? radius * 0.9) / 2);
+        const maxTravel = Math.max(6, radius - knobHalf);
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const clamped = clampStickOffset(clientX - centerX, clientY - centerY, maxTravel);
+        if (knobEl) {
+          knobEl.style.transform = `translate3d(${clamped.x.toFixed(1)}px, ${clamped.y.toFixed(1)}px, 0)`;
         }
-        const r = dpadEl.getBoundingClientRect();
-        return clientX < r.left + r.width / 2 ? "left" : "right";
+        const deadzone = Math.max(6, radius * 0.2);
+        const next = resolveStickDirection(clamped.x, deadzone);
+        if (next === this.stickDir) return;
+        if (this.stickDir) {
+          this.actionCounts[this.stickDir] = Math.max(0, this.actionCounts[this.stickDir] - 1);
+        }
+        this.stickDir = next;
+        if (next) this.actionCounts[next] += 1;
+        stickEl.classList.toggle("steer-left", next === "left");
+        stickEl.classList.toggle("steer-right", next === "right");
       };
 
-      const onDpadDown = (e: PointerEvent) => {
+      const onStickDown = (e: PointerEvent) => {
         e.preventDefault();
-        if (this.dpadPointers.has(e.pointerId)) return;
+        if (this.stickPointerId !== null) return;
+        this.stickPointerId = e.pointerId;
         try {
-          dpadEl.setPointerCapture(e.pointerId);
+          stickEl.setPointerCapture(e.pointerId);
         } catch {
           // ignore if capture unsupported
         }
-        const dir = resolveDpadDir(e.clientX);
-        this.dpadPointers.set(e.pointerId, dir);
-        this.actionCounts[dir] += 1;
-        this.syncDpadActive(leftBtn, rightBtn);
+        stickEl.classList.add("is-dragging");
+        updateStick(e.clientX, e.clientY);
       };
 
-      const onDpadMove = (e: PointerEvent) => {
-        const prev = this.dpadPointers.get(e.pointerId);
-        if (!prev) return;
+      const onStickMove = (e: PointerEvent) => {
+        if (e.pointerId !== this.stickPointerId) return;
         e.preventDefault();
-        const next = resolveDpadDir(e.clientX);
-        if (next !== prev) {
-          this.actionCounts[prev] = Math.max(0, this.actionCounts[prev] - 1);
-          this.actionCounts[next] += 1;
-          this.dpadPointers.set(e.pointerId, next);
-          this.syncDpadActive(leftBtn, rightBtn);
-        }
+        updateStick(e.clientX, e.clientY);
       };
 
-      const onDpadRelease = (e: PointerEvent) => {
-        const prev = this.dpadPointers.get(e.pointerId);
-        if (!prev) return;
-        this.dpadPointers.delete(e.pointerId);
-        this.actionCounts[prev] = Math.max(0, this.actionCounts[prev] - 1);
-        this.syncDpadActive(leftBtn, rightBtn);
+      const onStickRelease = (e: PointerEvent) => {
+        if (e.pointerId !== this.stickPointerId) return;
+        this.resetStick(knobEl, stickEl);
       };
 
       const onContext = (e: Event) => e.preventDefault();
 
-      dpadEl.addEventListener("pointerdown", onDpadDown);
-      dpadEl.addEventListener("pointermove", onDpadMove);
-      dpadEl.addEventListener("pointerup", onDpadRelease);
-      dpadEl.addEventListener("pointercancel", onDpadRelease);
-      dpadEl.addEventListener("lostpointercapture", onDpadRelease);
-      dpadEl.addEventListener("contextmenu", onContext);
+      stickEl.addEventListener("pointerdown", onStickDown);
+      stickEl.addEventListener("pointermove", onStickMove);
+      stickEl.addEventListener("pointerup", onStickRelease);
+      stickEl.addEventListener("pointercancel", onStickRelease);
+      stickEl.addEventListener("lostpointercapture", onStickRelease);
+      stickEl.addEventListener("contextmenu", onContext);
 
       this.cleanups.push(() => {
-        dpadEl.removeEventListener("pointerdown", onDpadDown);
-        dpadEl.removeEventListener("pointermove", onDpadMove);
-        dpadEl.removeEventListener("pointerup", onDpadRelease);
-        dpadEl.removeEventListener("pointercancel", onDpadRelease);
-        dpadEl.removeEventListener("lostpointercapture", onDpadRelease);
-        dpadEl.removeEventListener("contextmenu", onContext);
+        stickEl.removeEventListener("pointerdown", onStickDown);
+        stickEl.removeEventListener("pointermove", onStickMove);
+        stickEl.removeEventListener("pointerup", onStickRelease);
+        stickEl.removeEventListener("pointercancel", onStickRelease);
+        stickEl.removeEventListener("lostpointercapture", onStickRelease);
+        stickEl.removeEventListener("contextmenu", onContext);
       });
     }
 
@@ -239,7 +271,7 @@ export class TouchGamepad {
 
     actionBtns.forEach((btn) => {
       const action = btn.dataset.touchAction as TouchAction | undefined;
-      if (!action || (dpadEl && (action === "left" || action === "right"))) return;
+      if (!action || (stickEl && (action === "left" || action === "right"))) return;
 
       const onDown = (e: PointerEvent) => {
         e.preventDefault();
@@ -325,8 +357,12 @@ export class TouchGamepad {
       if (text) {
         btn.textContent = text;
         btn.style.display = "";
+        btn.disabled = false;
+        btn.removeAttribute("aria-hidden");
       } else {
         btn.style.display = "none";
+        btn.disabled = true;
+        btn.setAttribute("aria-hidden", "true");
       }
     };
     applyLabel(btn1, labels.ability1);

@@ -81,7 +81,11 @@ const btnTouchToggle = document.getElementById("btn-touch-toggle") as HTMLButton
 const touchRoot = document.getElementById("touch-controls") as HTMLElement;
 const roomChatRoot = document.getElementById("room-chat-root") as HTMLElement;
 const roomChatDock = document.getElementById("room-chat-dock") as HTMLElement;
-const inGameStageButtonsEl = document.getElementById("in-game-stage-buttons") as HTMLElement;
+const levelPickerBtn = document.getElementById("btn-level-picker") as HTMLButtonElement;
+const levelPickerPopover = document.getElementById("level-picker-popover") as HTMLElement;
+const levelPickerListEl = document.getElementById("level-picker-list") as HTMLElement;
+const controlsPickerBtn = document.getElementById("btn-controls-picker") as HTMLButtonElement;
+const controlsPopover = document.getElementById("controls-popover") as HTMLElement;
 const topBarEl = document.getElementById("top-bar") as HTMLElement;
 const btnMobileMenu = document.getElementById("btn-mobile-menu") as HTMLButtonElement;
 const btnStory = document.getElementById("btn-story") as HTMLButtonElement;
@@ -96,6 +100,20 @@ function isPortraitLocked(): boolean {
 function setMobileDrawerOpen(open: boolean): void {
   topBarEl.classList.toggle("drawer-open", open);
   btnMobileMenu.setAttribute("aria-expanded", String(open));
+}
+
+function setPopoverOpen(
+  popover: HTMLElement,
+  trigger: HTMLButtonElement,
+  open: boolean,
+): void {
+  popover.classList.toggle("hidden", !open);
+  trigger.setAttribute("aria-expanded", String(open));
+}
+
+function closeTopPopovers(): void {
+  setPopoverOpen(levelPickerPopover, levelPickerBtn, false);
+  setPopoverOpen(controlsPopover, controlsPickerBtn, false);
 }
 
 let selectedStartStageId = getAllStageModules()[0]?.id ?? "act1-1";
@@ -266,8 +284,9 @@ function renderStageSelectors(): void {
   });
 
   homeStagePillsEl.replaceChildren();
-  inGameStageButtonsEl.replaceChildren();
+  levelPickerListEl.replaceChildren();
 
+  const worldRows = new Map<string, HTMLElement>();
   for (const mod of modules) {
     const cleared = defaultSaveStore.isStageCleared(mod.id);
     const homeBtn = document.createElement("button");
@@ -282,14 +301,32 @@ function renderStageSelectors(): void {
     });
     homeStagePillsEl.appendChild(homeBtn);
 
+    let row = worldRows.get(mod.worldId);
+    if (!row) {
+      const world = getWorld(mod.worldId);
+      const group = document.createElement("div");
+      group.className = "level-world-group";
+      const titleEl = document.createElement("div");
+      titleEl.className = "level-world-title";
+      titleEl.textContent = world?.title ?? mod.worldId;
+      row = document.createElement("div");
+      row.className = "level-world-row";
+      group.append(titleEl, row);
+      levelPickerListEl.appendChild(group);
+      worldRows.set(mod.worldId, row);
+    }
+
     const barBtn = document.createElement("button");
     barBtn.type = "button";
     barBtn.dataset.stageId = mod.id;
     barBtn.textContent = mod.shortLabel;
+    barBtn.title = cleared ? `✓ ${mod.title}` : mod.title;
     if (!activeCustomDef && state.levelId === mod.id) {
       barBtn.classList.add("stage-active");
     }
     barBtn.addEventListener("click", () => {
+      closeTopPopovers();
+      setMobileDrawerOpen(false);
       if (roomClient.role === "hamsy") return;
       const idx = getStageIndex(mod.id);
       if (idx >= 0) {
@@ -300,8 +337,18 @@ function renderStageSelectors(): void {
         maybePlayStageIntroCutscene(mod.id);
       }
     });
-    inGameStageButtonsEl.appendChild(barBtn);
+    row.appendChild(barBtn);
   }
+
+  const activeMod = activeCustomDef
+    ? null
+    : modules.find((mod) => mod.id === state.levelId);
+  levelPickerBtn.textContent = activeCustomDef
+    ? "🎲 PCG Stage ▾"
+    : activeMod
+      ? `Stage ${activeMod.shortLabel} ▾`
+      : "Select Stage ▾";
+  levelPickerBtn.title = activeCustomDef?.title ?? activeMod?.title ?? "Select stage";
 
   if (homeWorldTeasersEl) {
     homeWorldTeasersEl.replaceChildren();
@@ -347,6 +394,7 @@ function renderStageSelectors(): void {
 
 function returnHome(): void {
   inGame = false;
+  closeTopPopovers();
   cutscenePlayer.skip();
   setMobileDrawerOpen(false);
   roomClient.disconnect();
@@ -507,15 +555,55 @@ roomBadgeBtn.addEventListener("click", async () => {
 
 btnTouchToggle.addEventListener("click", () => {
   touchPad.setVisible(!touchPad.isVisible());
+  closeTopPopovers();
 });
 
 btnPcg.addEventListener("click", () => {
+  closeTopPopovers();
+  setMobileDrawerOpen(false);
   if (roomClient.role === "hamsy") return;
   launchPcgStage();
 });
 
-btnSoloSwap.addEventListener("click", toggleSoloSwap);
-btnMute.addEventListener("click", toggleMute);
+function toggleTopPopover(popover: HTMLElement, trigger: HTMLButtonElement): void {
+  const willOpen = popover.classList.contains("hidden");
+  closeTopPopovers();
+  if (willOpen) setPopoverOpen(popover, trigger, true);
+}
+
+levelPickerBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleTopPopover(levelPickerPopover, levelPickerBtn);
+});
+controlsPickerBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleTopPopover(controlsPopover, controlsPickerBtn);
+});
+document.addEventListener("pointerdown", (e) => {
+  const target = e.target as Node | null;
+  if (!target) return;
+  if (
+    levelPickerPopover.contains(target) ||
+    levelPickerBtn.contains(target) ||
+    controlsPopover.contains(target) ||
+    controlsPickerBtn.contains(target)
+  ) {
+    return;
+  }
+  closeTopPopovers();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeTopPopovers();
+});
+
+btnSoloSwap.addEventListener("click", () => {
+  toggleSoloSwap();
+  closeTopPopovers();
+});
+btnMute.addEventListener("click", () => {
+  toggleMute();
+  closeTopPopovers();
+});
 
 btnLocal.addEventListener("click", () => {
   roomClient.disconnect();
@@ -523,10 +611,12 @@ btnLocal.addEventListener("click", () => {
   touchPad.setOnlineRole(null);
   showRoomBadge(null);
   setMobileDrawerOpen(false);
+  closeTopPopovers();
   statusEl.textContent = "Local 2-Player Mode (Shared Keyboard / Tab Solo Swap)";
 });
 
 btnMobileMenu.addEventListener("click", () => {
+  closeTopPopovers();
   setMobileDrawerOpen(!topBarEl.classList.contains("drawer-open"));
 });
 

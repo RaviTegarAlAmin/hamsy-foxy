@@ -130,10 +130,12 @@ export const ACT2_STAGE_3_LEVEL: LevelDef = {
     { x: 20, y: 640, w: 1060, h: 180, kind: "stone" },
     { x: 420, y: 500, w: 200, h: 20, kind: "stone" },
     { x: 80, y: 464, w: 266, h: 20, kind: "mossy" },
-    { x: 200, y: 412, w: 56, h: 14, kind: "timber" },
+    { x: 200, y: 392, w: 56, h: 14, kind: "timber" },
     { x: 60, y: 360, w: 120, h: 20, kind: "stone" },
     { x: 740, y: 500, w: 124, h: 20, kind: "stone" },
-    { x: 445, y: 360, w: 335, h: 20, kind: "mossy" },
+    // Starts at x=457 (12px right of the old 445) so the raised timber step cannot
+    // Shadow-Dash straight onto this deck, keeping the magnet rail load-bearing.
+    { x: 457, y: 360, w: 323, h: 20, kind: "mossy" },
     { x: 640, y: 294, w: 72, h: 40, kind: "tunnel_roof" },
     { x: 880, y: 20, w: 18, h: 548, kind: "stone" },
 
