@@ -1,5 +1,6 @@
 import { COURTYARD_THEME, COURTYARD_THEME_ID } from "./worlds/act1_courtyard/courtyard.theme.js";
 import { GEARWORKS_THEME } from "./worlds/act2_gearworks/gearworks.theme.js";
+import { BOTANICAL_THEME } from "./worlds/act3_botanical/botanical.theme.js";
 import { ACT1_WORLD_MANIFEST, ACT1_WORLD_ID } from "./worlds/act1_courtyard/world.manifest.js";
 import { ACT2_WORLD_MANIFEST, ACT2_WORLD_ID } from "./worlds/act2_gearworks/world.manifest.js";
 import { ACT1_STAGE_1_MODULE } from "./worlds/act1_courtyard/stages/1-1.stage.js";
@@ -18,6 +19,7 @@ import { ACT2_STAGE_6_MODULE } from "./worlds/act2_gearworks/stages/2-6.stage.js
 import { ACT2_STAGE_7_MODULE } from "./worlds/act2_gearworks/stages/2-7.stage.js";
 import { DYNAMIC_KINETICS_PLUGIN_ID, registerDynamicKineticsPlugin } from "./props/dynamic_kinetics.plugin.js";
 import { registerPolarityGearworksPlugin } from "./props/polarity_gearworks.plugin.js";
+import { registerBotanicalConservatoryPlugin } from "./props/botanical_conservatory.plugin.js";
 import { CORVUS_DOPPELGANGER_BLUEPRINT, CORVUS_DOPPELGANGER_BOSS_ID } from "./worlds/act1_courtyard/bosses/corvus_doppelganger.boss.js";
 import { DYNAMO_LEVIATHAN_BLUEPRINT } from "./worlds/act2_gearworks/bosses/dynamo_leviathan.boss.js";
 
@@ -32,6 +34,7 @@ import {
 export function registerAllContent(): void {
   registerTheme(COURTYARD_THEME);
   registerTheme(GEARWORKS_THEME);
+  registerTheme(BOTANICAL_THEME);
   registerWorld(ACT1_WORLD_MANIFEST);
   registerWorld(ACT2_WORLD_MANIFEST);
 
@@ -55,6 +58,7 @@ export function registerAllContent(): void {
   registerBossBlueprint(DYNAMO_LEVIATHAN_BLUEPRINT);
   registerDynamicKineticsPlugin();
   registerPolarityGearworksPlugin();
+  registerBotanicalConservatoryPlugin();
 }
 
 // Auto-register at module load

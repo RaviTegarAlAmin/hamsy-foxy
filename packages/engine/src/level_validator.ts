@@ -90,6 +90,9 @@ export function validateLevelDesign(level: LevelDef): LevelValidationReport {
     ...level.valves.map((v) => v.id),
     ...level.plates.map((p) => p.id),
   ]);
+  for (const plugin of getMechanicPlugins()) {
+    for (const id of plugin.getSignalIds?.(level) ?? []) validMechIds.add(id);
+  }
   for (const b of level.gearBridges) {
     for (const id of b.controlledBy) {
       if (!validMechIds.has(id)) {

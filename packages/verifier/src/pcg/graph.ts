@@ -133,6 +133,7 @@ export interface SearchNode {
   fIdx: number;
   hIdx: number;
   vMask: number;
+  sMask: number;
   fuel: 0 | 1;
   key: string;
 }
@@ -213,11 +214,38 @@ export function findSpawnSurfaceIndex(
   return bestIdx;
 }
 
+export function getPluginSignalIds(level: LevelDef): string[] {
+  const ids = new Set<string>();
+  for (const plugin of getMechanicPlugins()) {
+    for (const id of plugin.getSignalIds?.(level) ?? []) {
+      if (id) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+export function getPluginInitialSignalIds(level: LevelDef): string[] {
+  const ids = new Set<string>();
+  for (const plugin of getMechanicPlugins()) {
+    for (const id of plugin.getInitialSignalIds?.(level) ?? []) {
+      if (id) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 export function createMechanismEvaluator(
   level: LevelDef,
   surfaces: NavSurface[],
+  signalIds: string[] = [],
+  initialSignalIds: string[] = [],
 ): {
-  computeActiveKeys: (fIdx: number, hIdx: number, vMask: number) => Set<string>;
+  computeActiveKeys: (
+    fIdx: number,
+    hIdx: number,
+    vMask: number,
+    sMask?: number,
+  ) => Set<string>;
   isConditionSatisfied: (id: string | undefined, activeKeys: Set<string>) => boolean;
 } {
   const plateById = new Map(level.plates.map((p) => [p.id, p]));
@@ -229,11 +257,17 @@ export function createMechanismEvaluator(
     fIdx: number,
     hIdx: number,
     vMask: number,
+    sMask = 0,
   ): Set<string> => {
-    const keys = new Set<string>();
+    const keys = new Set<string>(initialSignalIds);
     for (let i = 0; i < level.valves.length; i += 1) {
       if ((vMask & (1 << i)) !== 0) {
         keys.add(level.valves[i].id);
+      }
+    }
+    for (let i = 0; i < signalIds.length; i += 1) {
+      if ((sMask & (1 << i)) !== 0) {
+        keys.add(signalIds[i]);
       }
     }
     for (const pId of surfaces[fIdx].plateIds) {

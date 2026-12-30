@@ -16,6 +16,8 @@ import {
   buildTraversalGraph,
   createMechanismEvaluator,
   findSpawnSurfaceIndex,
+  getPluginInitialSignalIds,
+  getPluginSignalIds,
   MinHeap,
 } from "./graph.js";
 import { assembleSolverReport, runAntiBypassChecks } from "./solver_verify.js";
@@ -53,9 +55,17 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
   for (let i = 0; i < level.valves.length; i += 1) {
     valveIndexById.set(level.valves[i].id, i);
   }
+  const signalIds = getPluginSignalIds(level);
+  const initialSignalIds = getPluginInitialSignalIds(level);
+  const signalIndexById = new Map<string, number>();
+  for (let i = 0; i < signalIds.length; i += 1) {
+    signalIndexById.set(signalIds[i], i);
+  }
   const { computeActiveKeys, isConditionSatisfied } = createMechanismEvaluator(
     level,
     surfaces,
+    signalIds,
+    initialSignalIds,
   );
 
   const exitBlockingGates = level.brassGates.filter((g) =>
@@ -95,6 +105,9 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
   if (level.valves.length > 30) {
     errors.push("Level exceeds solver bitmask limit of 30 valves");
   }
+  if (signalIds.length > 30) {
+    errors.push("Level exceeds solver bitmask limit of 30 plugin signals");
+  }
 
   if (errors.length > 0) {
     return {
@@ -116,10 +129,11 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
     fIdx: number,
     hIdx: number,
     vMask: number,
+    sMask: number,
     fuel: 0 | 1,
-  ): string => `${fIdx}|${hIdx}|${vMask}|${fuel}`;
+  ): string => `${fIdx}|${hIdx}|${vMask}|${sMask}|${fuel}`;
 
-  const startKey = makeKey(foxyStartIdx, hamsyStartIdx, 0, 0);
+  const startKey = makeKey(foxyStartIdx, hamsyStartIdx, 0, 0, 0);
   const dist = new Map<string, number>([[startKey, 0]]);
   const parent = new Map<string, { prevKey: string; step: SolverStepTrace }>();
   const heap = new MinHeap();
@@ -128,6 +142,7 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
     fIdx: foxyStartIdx,
     hIdx: hamsyStartIdx,
     vMask: 0,
+    sMask: 0,
     fuel: 0,
     key: startKey,
   });
@@ -141,10 +156,11 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
     nfIdx: number,
     nhIdx: number,
     nvMask: number,
+    nsMask: number,
     nfuel: 0 | 1,
     step: SolverStepTrace,
   ): void => {
-    const nextKey = makeKey(nfIdx, nhIdx, nvMask, nfuel);
+    const nextKey = makeKey(nfIdx, nhIdx, nvMask, nsMask, nfuel);
     const prevBest = dist.get(nextKey);
     if (prevBest === undefined || newCost < prevBest) {
       dist.set(nextKey, newCost);
@@ -154,6 +170,7 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
         fIdx: nfIdx,
         hIdx: nhIdx,
         vMask: nvMask,
+        sMask: nsMask,
         fuel: nfuel,
         key: nextKey,
       });
@@ -166,7 +183,7 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
     if (bestKnown !== undefined && cur.cost > bestKnown) continue;
     exploredStates += 1;
 
-    const activeKeys = computeActiveKeys(cur.fIdx, cur.hIdx, cur.vMask);
+    const activeKeys = computeActiveKeys(cur.fIdx, cur.hIdx, cur.vMask, cur.sMask);
 
     const fSurf = surfaces[cur.fIdx];
     const hSurf = surfaces[cur.hIdx];
@@ -190,6 +207,7 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
           cur.fIdx,
           cur.hIdx,
           cur.vMask | (1 << bit),
+          cur.sMask,
           cur.fuel,
           {
             role: "hamsy",
@@ -204,7 +222,7 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
 
     // 2. Hamsy collects a Fuel Acorn Nut on `hSurf` (only when jetpackUnlocked & fuel === 0)
     if (level.jetpackUnlocked && cur.fuel === 0 && hSurf.fuelNutIds.length > 0) {
-      tryRelax(cur.key, cur.cost + 0.5, cur.fIdx, cur.hIdx, cur.vMask, 1, {
+      tryRelax(cur.key, cur.cost + 0.5, cur.fIdx, cur.hIdx, cur.vMask, cur.sMask, 1, {
         role: "hamsy",
         action: "collect_fuel_nut",
         fromSurface: hSurf.id,
@@ -213,44 +231,88 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
       });
     }
 
-    // 3. Foxy moves along outgoing Foxy edges
+    // 3. Foxy moves along outgoing Foxy edges (or performs plugin switch actions)
     for (const e of foxyAdj[cur.fIdx]) {
       if (!isConditionSatisfied(e.requiresMechanismId, activeKeys)) continue;
+      if (e.unlocksSignalId) {
+        const bit = signalIndexById.get(e.unlocksSignalId);
+        if (bit === undefined || (cur.sMask & (1 << bit)) !== 0) continue;
+        tryRelax(
+          cur.key,
+          cur.cost + e.cost,
+          cur.fIdx,
+          cur.hIdx,
+          cur.vMask,
+          cur.sMask | (1 << bit),
+          cur.fuel,
+          {
+            role: "foxy",
+            action: e.kind,
+            fromSurface: e.fromId,
+            toSurface: e.toId,
+            detail: e.detail ?? e.requiresMechanismId,
+            signalId: e.unlocksSignalId,
+          },
+        );
+        continue;
+      }
       const toIdx = surfaceIdxById.get(e.toId);
       if (toIdx === undefined) continue;
       const toSurf = surfaces[toIdx];
       if (!isConditionSatisfied(toSurf.requiresControlId, activeKeys)) continue;
 
-      const nextKeys = computeActiveKeys(toIdx, cur.hIdx, cur.vMask);
+      const nextKeys = computeActiveKeys(toIdx, cur.hIdx, cur.vMask, cur.sMask);
       if (!isConditionSatisfied(hSurf.requiresControlId, nextKeys)) continue;
       if (!isConditionSatisfied(toSurf.requiresControlId, nextKeys)) continue;
 
-      tryRelax(cur.key, cur.cost + e.cost, toIdx, cur.hIdx, cur.vMask, cur.fuel, {
+      tryRelax(cur.key, cur.cost + e.cost, toIdx, cur.hIdx, cur.vMask, cur.sMask, cur.fuel, {
         role: "foxy",
         action: e.kind,
         fromSurface: e.fromId,
         toSurface: e.toId,
-        detail: e.requiresMechanismId,
+        detail: e.kind === "sap_bounce" ? (e.detail ?? e.requiresMechanismId) : e.requiresMechanismId,
       });
     }
 
-    // 4. Hamsy moves along outgoing Hamsy edges
+    // 4. Hamsy moves along outgoing Hamsy edges (or performs plugin switch actions)
     for (const e of hamsyAdj[cur.hIdx]) {
       if (e.requiresPartnerOnSurface && cur.fIdx !== cur.hIdx) continue;
       if (e.requiresFuelNut && cur.fuel !== 1) continue;
       if (!isConditionSatisfied(e.requiresMechanismId, activeKeys)) continue;
+      if (e.unlocksSignalId) {
+        const bit = signalIndexById.get(e.unlocksSignalId);
+        if (bit === undefined || (cur.sMask & (1 << bit)) !== 0) continue;
+        tryRelax(
+          cur.key,
+          cur.cost + e.cost,
+          cur.fIdx,
+          cur.hIdx,
+          cur.vMask,
+          cur.sMask | (1 << bit),
+          cur.fuel,
+          {
+            role: "hamsy",
+            action: e.kind,
+            fromSurface: e.fromId,
+            toSurface: e.toId,
+            detail: e.detail ?? e.requiresMechanismId,
+            signalId: e.unlocksSignalId,
+          },
+        );
+        continue;
+      }
 
       const toIdx = surfaceIdxById.get(e.toId);
       if (toIdx === undefined) continue;
       const toSurf = surfaces[toIdx];
       if (!isConditionSatisfied(toSurf.requiresControlId, activeKeys)) continue;
 
-      const nextKeys = computeActiveKeys(cur.fIdx, toIdx, cur.vMask);
+      const nextKeys = computeActiveKeys(cur.fIdx, toIdx, cur.vMask, cur.sMask);
       if (!isConditionSatisfied(fSurf.requiresControlId, nextKeys)) continue;
       if (!isConditionSatisfied(toSurf.requiresControlId, nextKeys)) continue;
 
       const nextFuel: 0 | 1 = e.requiresFuelNut ? 0 : cur.fuel;
-      tryRelax(cur.key, cur.cost + e.cost, cur.fIdx, toIdx, cur.vMask, nextFuel, {
+      tryRelax(cur.key, cur.cost + e.cost, cur.fIdx, toIdx, cur.vMask, cur.sMask, nextFuel, {
         role: "hamsy",
         action: e.kind,
         fromSurface: e.fromId,
@@ -259,7 +321,9 @@ export function solveCoopLevel(level: LevelDef): SolverReport {
           ? "consume_fuel_nut"
           : e.requiresPartnerOnSurface
             ? "partner_fox_toss"
-            : e.requiresMechanismId,
+            : e.kind === "sap_bounce"
+              ? (e.detail ?? e.requiresMechanismId)
+              : e.requiresMechanismId,
       });
     }
   }

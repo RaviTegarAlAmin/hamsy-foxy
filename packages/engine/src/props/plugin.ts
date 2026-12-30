@@ -119,6 +119,10 @@ export interface MechanicPlugin {
     foxyEnv: KinematicEnvelope,
     hamsyEnv: KinematicEnvelope,
   ) => NavEdge[];
+  /** Optional signal IDs whose gates/bridges/surfaces this plugin may drive (validator + solver keys) */
+  getSignalIds?: (level: LevelDef) => string[];
+  /** Optional signal IDs automatically active at level start (e.g. sunbeam already hitting a bloom) */
+  getInitialSignalIds?: (level: LevelDef) => string[];
   /** Optional PCG block kind handled by this plugin */
   pcgBlockKind?: string;
   /** Optional port-connected PCG room chunk compiler `(x0, entryY) -> { endX, exitY }` */
