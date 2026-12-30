@@ -122,6 +122,10 @@ const IMG_BARON_FLEE_DOWN = "/cutscenes/act1_06b_baron_flee_down.jpg";
 const IMG_TRUCE_BONK = "/cutscenes/act1_07_truce_bonk.jpg";
 const IMG_AMBUSH = "/cutscenes/act1_02_ambush.jpg";
 const IMG_PURSUIT = "/cutscenes/act1_03_pursuit.jpg";
+const IMG_ACT1_BOSS_INTRO = "/cutscenes/act1_boss_intro.jpg";
+const IMG_ACT1_BOSS_DEFEAT = "/cutscenes/act1_boss_defeat.jpg";
+const IMG_ACT2_BOSS_INTRO = "/cutscenes/act2_boss_intro.jpg";
+const IMG_ACT2_BOSS_DEFEAT = "/cutscenes/act2_boss_defeat.jpg";
 
 // ---------------- Motion-Comic Storyboard Cutscenes ----------------
 
@@ -486,7 +490,7 @@ export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
   scenes: [
     {
       id: "scene-boss-confront",
-      imageUrl: IMG_AMBUSH,
+      imageUrl: IMG_ACT1_BOSS_INTRO,
       caption: "THE BELFRY SUMMIT · SHOWDOWN",
       fxOverlay: "sparks_feathers",
       turns: [
@@ -494,7 +498,7 @@ export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
           speaker: "corvus",
           expression: "menacing",
           text: "CAW-AAWK! The fox and hamster actually learned to cooperate?! No matter—witness the Sunseed-powered glory of my Belfry!",
-          camera: { focusX: 0.52, focusY: 0.26, zoom: 1.66, tiltDeg: -1.6, driftZoom: 0.016 },
+          camera: { focusX: 0.63, focusY: 0.3, zoom: 1.48, tiltDeg: -1.2, driftZoom: 0.014 },
           easeMs: 420,
           shake: 10,
           flash: 0.55,
@@ -514,7 +518,7 @@ export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
           speaker: "foxy",
           expression: "determined",
           text: "Wait a second... hear that metallic clicking? That's not flesh and feathers—he's clockwork!",
-          camera: { focusX: 0.28, focusY: 0.64, zoom: 1.56, driftX: 0.006 },
+          camera: { focusX: 0.33, focusY: 0.62, zoom: 1.5, driftX: 0.006 },
           easeMs: 520,
           halftoneTint: "#3cc7b2",
         },
@@ -522,7 +526,7 @@ export const ACT1_BOSS_INTRO_CUTSCENE: CutsceneDef = {
           speaker: "hamsy",
           expression: "determined",
           text: "Then he's got rivets I can rattle! Bait him with your Decoy [F] and I'll jam his Strike Valves!",
-          camera: { focusX: 0.57, focusY: 0.7, zoom: 1.6, driftX: -0.005 },
+          camera: { focusX: 0.5, focusY: 0.68, zoom: 1.56, driftX: -0.005 },
           easeMs: 500,
           comicLines: "radial_burst",
           halftoneTint: "#ffd452",
@@ -540,7 +544,7 @@ export const ACT1_BOSS_OUTRO_CUTSCENE: CutsceneDef = {
   scenes: [
     {
       id: "scene-twist-outro",
-      imageUrl: IMG_PURSUIT,
+      imageUrl: IMG_ACT1_BOSS_DEFEAT,
       caption: "THE BELFRY FLOOR · A HOLLOW DECOY",
       fxOverlay: "lantern_motes",
       turns: [
@@ -548,7 +552,7 @@ export const ACT1_BOSS_OUTRO_CUTSCENE: CutsceneDef = {
           speaker: "hamsy",
           expression: "shocked",
           text: "Whoa—the whole bird was a wind-up gramophone decoy! The real Baron already hauled Mayor Jiji's Sunseed underground!",
-          camera: { focusX: 0.54, focusY: 0.65, zoom: 1.56, driftX: -0.004 },
+          camera: { focusX: 0.36, focusY: 0.56, zoom: 1.52, driftX: -0.004 },
           easeMs: 600,
           shake: 5,
         },
@@ -556,9 +560,105 @@ export const ACT1_BOSS_OUTRO_CUTSCENE: CutsceneDef = {
           speaker: "foxy",
           expression: "smirk",
           text: "A brass trapdoor beneath the belfry... straight into his Grand Gearworks. Guess our truce isn't over yet, partner.",
-          camera: { focusX: 0.44, focusY: 0.54, zoom: 1.16, driftX: 0.006, driftZoom: 0.01 },
+          camera: { focusX: 0.72, focusY: 0.5, zoom: 1.42, driftX: 0.006, driftZoom: 0.01 },
           easeMs: 740,
           comicLines: "radial_burst",
+        },
+      ],
+    },
+  ],
+};
+
+/** Boss intro in-game cutscene triggered upon entering Stage 2-7. */
+export const ACT2_BOSS_INTRO_CUTSCENE: CutsceneDef = {
+  id: "act2-7-boss-intro",
+  shortTabLabel: "2-7 Boss Intro",
+  title: "ACT 2 FINALE · THE FOUNDRY COLOSSUS",
+  scenes: [
+    {
+      id: "scene-foundry-confront",
+      imageUrl: IMG_ACT2_BOSS_INTRO,
+      caption: "THE FOUNDRY ARENA · COLOSSUS ONLINE",
+      fxOverlay: "sparks_feathers",
+      turns: [
+        {
+          speaker: "corvus",
+          expression: "menacing",
+          text: "KRA-KAW! BEHOLD THE FOUNDRY COLOSSUS—a treaded brass dreadnought built to crush foxes, hamsters, and hopes alike! Let the embers sing!",
+          camera: { focusX: 0.62, focusY: 0.36, zoom: 1.46, tiltDeg: 1.4, driftZoom: 0.014 },
+          easeMs: 420,
+          shake: 10,
+          flash: 0.58,
+          comicLines: "radial_burst",
+          sfxStamp: {
+            text: "BWAAAM!!",
+            x: 0.27,
+            y: 0.19,
+            color: "#ff8b6a",
+            strokeColor: "#140806",
+            rotateDeg: -6,
+            scale: 1.0,
+          },
+        },
+        {
+          speaker: "foxy",
+          expression: "determined",
+          text: "A rolling brass dreadnought with crane pincers?! Of course the Baron bolted a loudspeaker to a walking furnace!",
+          camera: { focusX: 0.28, focusY: 0.52, zoom: 1.48, driftX: 0.006 },
+          easeMs: 520,
+          halftoneTint: "#3cc7b2",
+        },
+        {
+          speaker: "hamsy",
+          expression: "determined",
+          text: "Look at those treads and furnace grates! Bait it with your Decoy [F] onto an anvil pad and I'll crack its steam valves!",
+          camera: { focusX: 0.48, focusY: 0.62, zoom: 1.5, driftX: -0.005 },
+          easeMs: 500,
+          comicLines: "radial_burst",
+          halftoneTint: "#ffd452",
+        },
+      ],
+    },
+  ],
+};
+
+/** Boss defeat in-game cutscene triggered right when the Foundry Colossus falls. */
+export const ACT2_BOSS_OUTRO_CUTSCENE: CutsceneDef = {
+  id: "act2-7-boss-outro",
+  shortTabLabel: "2-7 Clear",
+  title: "ACT 2 CLEAR · INTO THE SUNKEN CONSERVATORY",
+  scenes: [
+    {
+      id: "scene-foundry-collapse",
+      imageUrl: IMG_ACT2_BOSS_DEFEAT,
+      caption: "THE FOUNDRY BULKHEAD · A HIDDEN WORLD BEYOND",
+      fxOverlay: "lantern_motes",
+      turns: [
+        {
+          speaker: "hamsy",
+          expression: "excited",
+          text: "Hooray!! The Foundry Colossus is down and its steam's hissing out! We actually cracked the whole Foundry wide open!",
+          camera: { focusX: 0.5, focusY: 0.54, zoom: 1.36, driftX: -0.004 },
+          easeMs: 600,
+          shake: 6,
+          sfxStamp: {
+            text: "HOO-RAY!!",
+            x: 0.27,
+            y: 0.2,
+            color: "#ffd452",
+            strokeColor: "#140c06",
+            rotateDeg: -7,
+            scale: 0.96,
+          },
+        },
+        {
+          speaker: "foxy",
+          expression: "smirk",
+          text: "A sunlit emerald glasshouse... waterfalls, hanging gardens! That's the Sunken Botanical Conservatory—the Baron's got a whole hidden world past that bulkhead!",
+          camera: { focusX: 0.67, focusY: 0.52, zoom: 1.34, driftX: 0.006, driftZoom: 0.01 },
+          easeMs: 740,
+          comicLines: "radial_burst",
+          halftoneTint: "#7ee7d8",
         },
       ],
     },
@@ -570,6 +670,8 @@ export const CUTSCENES: readonly CutsceneDef[] = [
   ACT1_MIDSTAGE_BEAT_CUTSCENE,
   ACT1_BOSS_INTRO_CUTSCENE,
   ACT1_BOSS_OUTRO_CUTSCENE,
+  ACT2_BOSS_INTRO_CUTSCENE,
+  ACT2_BOSS_OUTRO_CUTSCENE,
 ];
 
 export const IN_GAME_CUTSCENE_TRIGGERS: readonly InGameCutsceneTrigger[] = [
@@ -596,6 +698,18 @@ export const IN_GAME_CUTSCENE_TRIGGERS: readonly InGameCutsceneTrigger[] = [
     id: "trig-act1-7-boss-outro",
     stageId: "act1-7",
     cutsceneId: ACT1_BOSS_OUTRO_CUTSCENE.id,
+    kind: "boss_defeat",
+  },
+  {
+    id: "trig-act2-7-boss-intro",
+    stageId: "act2-7",
+    cutsceneId: ACT2_BOSS_INTRO_CUTSCENE.id,
+    kind: "stage_start",
+  },
+  {
+    id: "trig-act2-7-boss-outro",
+    stageId: "act2-7",
+    cutsceneId: ACT2_BOSS_OUTRO_CUTSCENE.id,
     kind: "boss_defeat",
   },
 ];
@@ -946,6 +1060,10 @@ function preloadCutsceneImages(): void {
   loadKeyframeImage(IMG_TRUCE_BONK);
   loadKeyframeImage(IMG_AMBUSH);
   loadKeyframeImage(IMG_PURSUIT);
+  loadKeyframeImage(IMG_ACT1_BOSS_INTRO);
+  loadKeyframeImage(IMG_ACT1_BOSS_DEFEAT);
+  loadKeyframeImage(IMG_ACT2_BOSS_INTRO);
+  loadKeyframeImage(IMG_ACT2_BOSS_DEFEAT);
 }
 
 // ---------------- Ambient Motion Particles ----------------
