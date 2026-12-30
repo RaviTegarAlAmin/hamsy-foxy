@@ -26,7 +26,11 @@ import {
 } from "@hamsy/engine";
 import {
   findDynamicStoneChain,
+  getRawBotanicalProps,
   getTimedFlipRemainingSolidSec,
+  isBotanicalPadActive,
+  isBotanicalSignalActive,
+  isBotanicalSignalId,
   type DynamicNavNode,
   type KineticsRuntimeState,
   type PolarityRuntimeState,
@@ -971,6 +975,78 @@ class ClosedLoopRunner {
     return Math.hypot(this.state.decoy.x - s.x, this.state.decoy.y - s.y) < 430;
   }
 
+  private shouldDecoyForPlateHold(): boolean {
+    const f = this.state.foxy;
+    const h = this.state.hamsy;
+    const fcx = f.x + f.w / 2;
+    const decoyDropX = fcx - 8;
+    const decoyDropY = f.y + f.h - 18;
+    for (const s of this.state.sentries) {
+      if (s.distractedTimer >= 0.7) continue;
+      if (
+        this.isSentryCovering(s) &&
+        Math.hypot(decoyDropX - s.x, decoyDropY - s.y) <= 430
+      ) {
+        return true;
+      }
+      let nextX = s.x + s.dir * s.speed * FIXED_DT;
+      let nextDir = s.dir;
+      if (nextX <= s.minX) {
+        nextX = s.minX;
+        nextDir = 1;
+      } else if (nextX >= s.maxX) {
+        nextX = s.maxX;
+        nextDir = -1;
+      }
+      const coneAhead = { ...s, x: nextX, dir: nextDir };
+      if (
+        rectTouchesCrowCone(f, coneAhead) ||
+        rectTouchesCrowCone(h, coneAhead)
+      ) {
+        return true;
+      }
+    }
+    const kinetics = this.getKineticsRuntime();
+    if (kinetics) {
+      for (const spec of kinetics.verticalBirds ?? []) {
+        if (spec.kind !== "hazard") continue;
+        const rt = (kinetics.birdStates ?? []).find((b) => b.id === spec.id);
+        if ((rt?.distractedTimer ?? 0) >= 0.7) continue;
+        const birdY = rt?.y ?? spec.baseY;
+        if (Math.hypot(decoyDropX - spec.x, decoyDropY - birdY) > 235) continue;
+        const birdBox = { x: spec.x - 13, y: birdY - 10, w: 26, h: 20 };
+        if (rectsOverlapLocal(f, birdBox) || rectsOverlapLocal(h, birdBox)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private isBirdRopeHazardClear(fromSurf: NavSurface, ropeX: number): boolean {
+    const kinetics = this.getKineticsRuntime();
+    if (!kinetics) return true;
+    const crossingWindow = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
+    // Foxy's body top while swinging past the far hazard bird sits roughly one
+    // body height below the launch deck; keep the bird hitbox above that band.
+    const maxBirdY = fromSurf.topY - FOXY_H - 11;
+    for (const spec of kinetics.verticalBirds ?? []) {
+      if (spec.kind !== "hazard") continue;
+      if (Math.abs(spec.x - ropeX) > 160) continue;
+      const rt = (kinetics.birdStates ?? []).find((b) => b.id === spec.id);
+      if ((rt?.distractedTimer ?? 0) > 0.7) continue;
+      const freq = spec.freq ?? 2.2;
+      const phase = spec.phase ?? 0;
+      for (const dt of crossingWindow) {
+        const y =
+          spec.baseY +
+          Math.sin((this.state.elapsedSec + dt) * freq + phase) * spec.amp;
+        if (y >= maxBirdY) return false;
+      }
+    }
+    return true;
+  }
+
   private applyProactiveSafety(
     foxyIn: PlayerInput,
     hamsyIn: PlayerInput,
@@ -993,6 +1069,7 @@ class ClosedLoopRunner {
       const decoyDropX = fCx - 8;
       const decoyDropY = f.y + f.h - 18;
       const margin = 26;
+      const coneMargin = 6;
       const overlapsExpanded = (
         hero: { x: number; y: number; w: number; h: number },
         r: { x: number; y: number; w: number; h: number },
@@ -1004,6 +1081,15 @@ class ClosedLoopRunner {
 
       const step = this.planSteps[this.currentStepIdx];
       const preparingBirdRope = step?.action === "bird_rope";
+      const stepToSurf = step?.toSurface
+        ? this.surfaceById.get(step.toSurface)
+        : undefined;
+      // Once Foxy has already landed on the bird-rope destination, the step is
+      // finished; dropping a decoy here would burn the 8.5s cooldown before the
+      // next crow crossing.
+      const birdRopeLanded = Boolean(
+        stepToSurf && this.isHeroOnNode(f, stepToSurf),
+      );
       let needDecoy = false;
       for (const s of this.state.sentries) {
         if (
@@ -1027,19 +1113,19 @@ class ClosedLoopRunner {
         }
         const coneAhead = { ...s, x: nextX, dir: nextDir };
         const fExpanded = {
-          x: f.x - margin,
-          y: f.y - margin,
-          w: f.w + margin * 2,
-          h: f.h + margin * 2,
+          x: f.x - coneMargin,
+          y: f.y - coneMargin,
+          w: f.w + coneMargin * 2,
+          h: f.h + coneMargin * 2,
         };
         const hExpanded = {
-          x: h.x - margin,
-          y: h.y - margin,
-          w: h.w + margin * 2,
-          h: h.h + margin * 2,
+          x: h.x - coneMargin,
+          y: h.y - coneMargin,
+          w: h.w + coneMargin * 2,
+          h: h.h + coneMargin * 2,
         };
         if (
-          (preparingBirdRope && f.onGround) ||
+          (preparingBirdRope && f.onGround && !birdRopeLanded) ||
           rectTouchesCrowCone(fExpanded, coneAhead) ||
           rectTouchesCrowCone(hExpanded, coneAhead)
         ) {
@@ -1065,6 +1151,19 @@ class ClosedLoopRunner {
 
       if (needDecoy) {
         foxyIn.ability3 = true;
+      }
+    }
+
+    // 1b. Crow Sentry: an idle Hamsy holds his compact Roll (immune to crow
+    // spotlights) whenever an active cone reaches him, so Foxy can finish a
+    // crossing on the 8.5s decoy cooldown without Hamsy being respawned.
+    if (this.currentActiveRole !== "hamsy" && h.onGround) {
+      for (const s of this.state.sentries) {
+        if (s.distractedTimer > 0 || (s.wakeBlinkTimer ?? 0) > 0) continue;
+        if (rectTouchesCrowCone(h, s)) {
+          hamsyIn.ability1 = true;
+          break;
+        }
       }
     }
 
@@ -1401,6 +1500,16 @@ class ClosedLoopRunner {
           allReady = false;
           break;
         }
+        if (
+          !gate &&
+          !bridge &&
+          !rope &&
+          isBotanicalSignalId(this.state, id) &&
+          !isBotanicalSignalActive(this.state, id)
+        ) {
+          allReady = false;
+          break;
+        }
       }
       if (allReady) return;
 
@@ -1440,7 +1549,8 @@ class ClosedLoopRunner {
           this.state.foxy.onGround &&
           this.state.foxy.decoyCooldown <= 0 &&
           Math.abs(pCx - holdX) <= 10 &&
-          !this.state.decoy
+          !this.state.decoy &&
+          this.shouldDecoyForPlateHold()
         ) {
           partnerIn.ability3 = true;
         }
@@ -3312,7 +3422,7 @@ class ClosedLoopRunner {
     let tied = false;
     const dirIn = dir > 0 ? { right: true } : { left: true };
     const dirInGrab = grabDir > 0 ? { right: true } : { left: true };
-    for (let i = 0; i < 85; i += 1) {
+    for (let i = 0; i < 150; i += 1) {
       if (this.stageCleared) return true;
       const reachable = findReachableBirdAnchor(
         this.state.foxy,
@@ -3338,6 +3448,15 @@ class ClosedLoopRunner {
       const needJump =
         nearEdgeOrRope &&
         (f.onGround || f.coyoteTimer > 0 || f.vy < -120);
+      if (
+        needJump &&
+        f.onGround &&
+        !this.isBirdRopeHazardClear(fromSurf, rope.x)
+      ) {
+        const res = this.tickWithIdle("foxy", {});
+        if (res.foxyRespawned) return false;
+        continue;
+      }
       const moveTowardRope =
         f.x + f.w / 2 < rope.x - 10
           ? { right: true }
@@ -3824,6 +3943,222 @@ class ClosedLoopRunner {
     return this.stageCleared;
   }
 
+  private execRotatePrism(
+    prismId: string,
+    signalId: string,
+    surf: NavSurface,
+  ): boolean {
+    const props = getRawBotanicalProps(this.level.pluginProps);
+    const prism = props?.sunPrisms?.find((p) => p.id === prismId);
+    if (!prism) return false;
+    if (signalId && isBotanicalSignalActive(this.state, signalId)) return true;
+
+    const targetX = clampVal(
+      prism.x + prism.w / 2,
+      surf.x + FOXY_W / 2,
+      Math.max(surf.x + FOXY_W / 2, surf.x + surf.w - FOXY_W / 2),
+    );
+    this.walkOnSurface("foxy", targetX, {
+      tol: 10,
+      maxFrames: 260,
+      targetNode: surf,
+    });
+    for (let i = 0; i < 12 && !this.state.foxy.onGround; i += 1) {
+      this.tickWithIdle("foxy", {});
+    }
+    const maxCycles = Math.max(4, (prism.allowedDirs?.length ?? 4) * 2);
+    for (let i = 0; i < maxCycles; i += 1) {
+      if (signalId && isBotanicalSignalActive(this.state, signalId)) return true;
+      const res = this.tickWithIdle("foxy", { ability2: true });
+      if (res.foxyRespawned) return false;
+      this.tickWithIdle("foxy", {});
+      if (signalId && isBotanicalSignalActive(this.state, signalId)) return true;
+      this.tickIdle(11);
+    }
+    return signalId ? isBotanicalSignalActive(this.state, signalId) : true;
+  }
+
+  private execActivateSapNozzle(
+    nozzleId: string,
+    signalId: string,
+    surf: NavSurface,
+  ): boolean {
+    const props = getRawBotanicalProps(this.level.pluginProps);
+    const nozzle = props?.sapNozzles?.find((n) => n.id === nozzleId);
+    if (!nozzle) return false;
+    if (signalId && isBotanicalSignalActive(this.state, signalId)) return true;
+
+    const targetX = clampVal(
+      nozzle.x + nozzle.w / 2,
+      surf.x + HAMSY_W / 2,
+      Math.max(surf.x + HAMSY_W / 2, surf.x + surf.w - HAMSY_W / 2),
+    );
+    this.walkOnSurface("hamsy", targetX, {
+      roll: false,
+      tol: 10,
+      maxFrames: 220,
+      targetNode: surf,
+    });
+    for (let i = 0; i < 8 && this.state.hamsy.rolling; i += 1) {
+      this.tickWithIdle("hamsy", {});
+    }
+    for (let i = 0; i < 30; i += 1) {
+      if (signalId && isBotanicalSignalActive(this.state, signalId)) return true;
+      const res = this.tickWithIdle("hamsy", { ability2: true });
+      if (res.hamsyRespawned) return false;
+    }
+    return signalId ? isBotanicalSignalActive(this.state, signalId) : true;
+  }
+
+  private approachPadSide(
+    role: CharacterId,
+    side: -1 | 1,
+    pad: { x: number; y: number; w: number; h: number },
+    fromSurf: NavSurface,
+    bodyW: number,
+  ): boolean {
+    const minCenter = fromSurf.x + bodyW / 2;
+    const maxCenter = fromSurf.x + fromSurf.w - bodyW / 2;
+    const prepCenter =
+      side === -1
+        ? Math.max(minCenter, pad.x - 16)
+        : Math.min(maxCenter, pad.x + pad.w + 16);
+    if (side === -1 ? prepCenter >= pad.x - 0.5 : prepCenter <= pad.x + pad.w + 0.5) {
+      return false;
+    }
+    const isOnSide = (cx: number): boolean =>
+      side === -1 ? cx < pad.x - 1 : cx > pad.x + pad.w + 1;
+    const isOnSurface = (
+      hero: { x: number; y: number; w: number; h: number; onGround: boolean },
+      surf: NavSurface,
+    ): boolean =>
+      hero.onGround && Math.abs(hero.y + hero.h - surf.topY) <= 6;
+
+    const hero = this.getRoleHero(role);
+    const cx = hero.x + hero.w / 2;
+    if (isOnSurface(hero, fromSurf) && isOnSide(cx)) {
+      return this.walkOnSurface(role, prepCenter, {
+        tol: 7,
+        maxFrames: 240,
+        targetNode: fromSurf,
+      });
+    }
+    const dirKey = side === -1 ? "left" : "right";
+    for (let i = 0; i < 220; i += 1) {
+      if (this.stageCleared) return true;
+      const h = this.getRoleHero(role);
+      const hcx = h.x + h.w / 2;
+      if (isOnSurface(h, fromSurf) && isOnSide(hcx)) {
+        return this.walkOnSurface(role, prepCenter, {
+          tol: 8,
+          maxFrames: 240,
+          targetNode: fromSurf,
+        });
+      }
+      const res = this.tickWithIdle(role, { [dirKey]: true, jump: true });
+      if (res.foxyRespawned || res.hamsyRespawned) return false;
+    }
+    return false;
+  }
+
+  private execSapBounce(
+    role: CharacterId,
+    padId: string,
+    fromSurf: NavSurface,
+    toSurf: NavSurface,
+  ): boolean {
+    const props = getRawBotanicalProps(this.level.pluginProps);
+    const pad = props?.sapPads?.find((p) => p.id === padId);
+    if (!pad) return false;
+    for (let i = 0; i < 90; i += 1) {
+      if (isBotanicalPadActive(this.state, padId)) break;
+      const res = this.tickWithIdle(role, {});
+      if (res.foxyRespawned || res.hamsyRespawned) return false;
+    }
+    if (!isBotanicalPadActive(this.state, padId)) return false;
+
+    const w = role === "foxy" ? FOXY_W : HAMSY_W;
+    const h = role === "foxy" ? FOXY_H : HAMSY_H;
+    const env = role === "foxy" ? computeFoxyEnvelope() : computeHamsyEnvelope();
+    const inset = 2;
+    const candidates = [
+      {
+        side: -1 as const,
+        centerX: pad.x + inset,
+        startX: pad.x + inset - w / 2,
+      },
+      {
+        side: 1 as const,
+        centerX: pad.x + pad.w - inset,
+        startX: pad.x + pad.w - inset - w / 2,
+      },
+    ];
+    const simReaches = (c: (typeof candidates)[number]): boolean => {
+      if (
+        c.centerX < fromSurf.x - 0.5 ||
+        c.centerX > fromSurf.x + fromSurf.w + 0.5
+      ) {
+        return false;
+      }
+      const dir = toSurf.x + toSurf.w / 2 >= c.centerX ? 1 : -1;
+      const res = simulateBodyTrajectory(this.level, {
+        startX: c.startX,
+        startY: pad.y + pad.h - h,
+        w,
+        h,
+        vx: pad.boostVx ?? 0,
+        vy: pad.bounceVy,
+        target: { x: toSurf.x, w: toSurf.w, topY: toSurf.topY },
+        who: role,
+        steerVx: dir * env.runSpeed,
+        maxFrames: 240,
+        minLandingOverlap: Math.min(8, Math.max(2, toSurf.w * 0.4)),
+      });
+      return res.reached;
+    };
+    const heroCx = this.getRoleHero(role).x + w / 2;
+    const padMid = pad.x + pad.w / 2;
+    const ordered = heroCx < padMid ? [candidates[0], candidates[1]] : [candidates[1], candidates[0]];
+    const viable = ordered.filter((c) => simReaches(c));
+    if (viable.length === 0) return false;
+
+    for (const c of viable) {
+      if (!this.approachPadSide(role, c.side, pad, fromSurf, w)) continue;
+      if (!isBotanicalPadActive(this.state, padId)) return false;
+      const dirKey = c.side === -1 ? "right" : "left";
+      let launched = false;
+      for (let i = 0; i < 180; i += 1) {
+        if (this.stageCleared) return true;
+        const res = this.tickWithIdle(role, {
+          [dirKey]: true,
+        });
+        if (res.foxyRespawned || res.hamsyRespawned) return false;
+        const after = this.getRoleHero(role);
+        if (after.vy < -60 && !after.onGround) {
+          launched = true;
+          break;
+        }
+        if (after.onGround && Math.abs(after.y + after.h - fromSurf.topY) > 8) {
+          break;
+        }
+      }
+      if (!launched) continue;
+
+      const steerDir = toSurf.x + toSurf.w / 2 >= c.centerX ? "right" : "left";
+      for (let f = 0; f < 260; f += 1) {
+        if (this.stageCleared) return true;
+        const hero = this.getRoleHero(role);
+        if (this.isHeroOnNode(hero, toSurf, 4)) return true;
+        const res = this.tickWithIdle(role, {
+          [steerDir]: true,
+        });
+        if (res.foxyRespawned || res.hamsyRespawned) return false;
+      }
+      if (this.isHeroOnNode(this.getRoleHero(role), toSurf, 4)) return true;
+    }
+    return false;
+  }
+
   private isMechanismSatisfiedLive(id: string | undefined): boolean {
     if (!id) return true;
     const rt = this.getPolarityRuntime();
@@ -3838,6 +4173,7 @@ class ClosedLoopRunner {
     if (b) return b.defaultExtended || b.extended;
     const r = this.state.birdRopes.find((x) => x.id === id);
     if (r) return r.unlocked;
+    if (isBotanicalSignalActive(this.state, id)) return true;
     return false;
   }
 
@@ -3853,6 +4189,7 @@ class ClosedLoopRunner {
     const controllers =
       gate?.controlledBy ?? bridge?.controlledBy ?? rope?.unlockedBy ?? [];
     return controllers.some((pid) => {
+      if (isBotanicalSignalActive(this.state, pid)) return true;
       const plate = this.state.plates.find((pl) => pl.id === pid);
       return Boolean(
         plate &&
@@ -3927,7 +4264,11 @@ class ClosedLoopRunner {
         action: edge.kind,
         fromSurface: fromS.id,
         toSurface: toS.id,
-        detail: edge.requiresMechanismId,
+        detail:
+          edge.kind === "sap_bounce"
+            ? (edge.detail ?? edge.requiresMechanismId)
+            : edge.requiresMechanismId,
+        signalId: edge.unlocksSignalId,
       });
       if (!ok) {
         this.lastFailReason = `recover_edge(${edge.role}:${edge.kind}:${fromS.id}->${toS.id})`;
@@ -3988,6 +4329,21 @@ class ClosedLoopRunner {
     }
     if (step.action === "acorn_jetpack") {
       return this.execAcornJetpack(fromSurf, toSurf, step.detail);
+    }
+    if (step.action === "rotate_prism") {
+      return step.detail
+        ? this.execRotatePrism(step.detail, step.signalId ?? "", fromSurf)
+        : false;
+    }
+    if (step.action === "activate_sap_nozzle") {
+      return step.detail
+        ? this.execActivateSapNozzle(step.detail, step.signalId ?? "", fromSurf)
+        : false;
+    }
+    if (step.action === "sap_bounce") {
+      return step.detail
+        ? this.execSapBounce(role, step.detail, fromSurf, toSurf)
+        : false;
     }
     return false;
   }

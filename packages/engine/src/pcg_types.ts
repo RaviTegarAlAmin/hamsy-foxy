@@ -51,7 +51,7 @@ export interface RhythmViolation {
 
 export interface DependencyNode {
   id: string;
-  kind: "start" | "key_valve" | "key_plate" | "key_fuel_nut" | "lock_bridge" | "lock_gate" | "lock_bird" | "goal";
+  kind: "start" | "key_valve" | "key_plate" | "key_fuel_nut" | "key_plugin" | "lock_bridge" | "lock_gate" | "lock_bird" | "goal";
   roleRequired: CoopRole | "both";
   requires: string[];
   unlocks?: string[];
@@ -74,7 +74,10 @@ export type TraversalEdgeKind =
   | "bird_rope"
   | "acorn_jetpack"
   | "magnet_glide"
-  | "steam_lift";
+  | "steam_lift"
+  | "rotate_prism"
+  | "activate_sap_nozzle"
+  | "sap_bounce";
 
 export interface NavSurface {
   id: string;
@@ -108,6 +111,10 @@ export interface NavEdge {
   requiresPartnerOnSurface?: boolean;
   /** Approximate traversal cost for A-star / Dijkstra ranking */
   cost: number;
+  /** Optional prop id passed to Playtester V3 (e.g. prism/nozzle/sapPad id) */
+  detail?: string;
+  /** For switch edges (rotate_prism / activate_sap_nozzle): signal key unlocked by this action */
+  unlocksSignalId?: string;
 }
 
 export interface SolverStepTrace {
@@ -116,6 +123,8 @@ export interface SolverStepTrace {
   fromSurface: string;
   toSurface: string;
   detail?: string;
+  /** Optional signal key unlocked by a plugin switch action */
+  signalId?: string;
 }
 
 export interface SolverReport {

@@ -122,12 +122,22 @@ describe("Milestone A — Modular Content Registry & SaveStore", () => {
     expect(getNextStageModule("act2-4")?.id).toBe("act2-5");
     expect(getNextStageModule("act2-5")?.id).toBe("act2-6");
     expect(getNextStageModule("act2-6")?.id).toBe("act2-7");
-    expect(getNextStageModule("act2-7")).toBeNull();
+    expect(getNextStageModule("act2-7")?.id).toBe("act3-1");
+    expect(getNextStageModule("act3-1")?.id).toBe("act3-2");
+    expect(getNextStageModule("act3-2")?.id).toBe("act3-3");
+    expect(getNextStageModule("act3-3")?.id).toBe("act3-4");
+    expect(getNextStageModule("act3-4")?.id).toBe("act3-5");
+    expect(getNextStageModule("act3-5")?.id).toBe("act3-6");
+    expect(getNextStageModule("act3-6")?.id).toBe("act3-7");
+    expect(getNextStageModule("act3-7")).toBeNull();
 
     const worlds = getWorlds();
     const act2 = worlds.find((w) => w.id === "world_2_gearworks");
     expect(act2).toBeDefined();
     expect(act2?.unlockRule).toEqual({ type: "free" });
+    const act3 = worlds.find((w) => w.id === "world_3_botanical");
+    expect(act3).toBeDefined();
+    expect(act3?.unlockRule).toEqual({ type: "free" });
 
     // Fresh SaveStore must unlock EVERY registered world & stage by default (no Boss 1-7 gate)
     const freshStore = new SaveStore(null);

@@ -1220,6 +1220,20 @@ export function validateLockAndKeyGraph(level: LevelDef): LockAndKeyReport {
     }
   }
 
+  // Plugin-produced lock-and-key signals (e.g. Sun-Prism blooms, Bounce-Sap nozzles)
+  const pluginSignalIds: string[] = [];
+  for (const plugin of getMechanicPlugins()) {
+    for (const id of plugin.getSignalIds?.(level) ?? []) {
+      if (!id) continue;
+      if (validKeyIds.has(id)) {
+        errors.push(`Duplicate key ID "${id}"`);
+        continue;
+      }
+      validKeyIds.add(id);
+      pluginSignalIds.push(id);
+    }
+  }
+
   let coopDependencyEdges = 0;
 
   // Validate all bridge, gate, and bird rope key references
@@ -1307,6 +1321,16 @@ export function validateLockAndKeyGraph(level: LevelDef): LockAndKeyReport {
       requires: ["start"],
       unlocks: unlocksByKey.get(pk.id) ?? [],
       zoneX: [pk.x - 24, pk.x + 24],
+    });
+  }
+  for (const id of pluginSignalIds) {
+    nodes.push({
+      id,
+      kind: "key_plugin",
+      roleRequired: "both",
+      requires: ["start"],
+      unlocks: unlocksByKey.get(id) ?? [],
+      zoneX: [spawnMinX, spawnMaxX],
     });
   }
 

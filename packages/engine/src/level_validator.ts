@@ -94,6 +94,7 @@ export function validateLevelDesign(level: LevelDef): LevelValidationReport {
     for (const key of plugin.getMechanismKeys?.(level) ?? []) {
       validMechIds.add(key.id);
     }
+    for (const id of plugin.getSignalIds?.(level) ?? []) validMechIds.add(id);
   }
   for (const b of level.gearBridges) {
     for (const id of b.controlledBy) {
