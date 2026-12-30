@@ -64,16 +64,16 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
     },
     {
       id: "1-4-block-5",
-      name: "Nut-Jetpack Sluice Tower & Twin-Lock Exit Gate",
+      name: "Chained Nut-Jetpack Sluice Spire, Finale Lever & Bird-Wire #2 Chasm",
       zoneX: [3140, 3980],
       foxyExclusiveRole:
-        "Stand on the Sluice Tower P1 Plate to open Hamsy's upper balcony gate, then cross the extended Finale Bridge to the Twin-Lock Exit Plaza",
+        "Hold the Chasm P1 Plate for Hamsy, then once Hamsy pulls the High Valve Lever, pendulum-swing Bird-Wire #2 [E] across the 260px Finale Chasm to the Exit Plaza and hold the Exit P1 Plate to extend the Finale Bridge",
       hamsyExclusiveRole:
-        "Collect the regrowing Fuel Acorn Nut, Nut-Jetpack [Enter] up 180px to Tower Mid-Balcony, cross the final falling blocks, pass Foxy's upper gate, and pull the Finale Lever",
+        "Cross the extended chasm bridge, chain two Fuel Acorn Nut-Jetpacks [Enter] (180px Landing Pier -> Mid-Balcony, then 180px Mid-Balcony -> High Valve Balcony), pull the Finale Lever to wake Bird-Wire #2 / open Exit Gate, then cross the Foxy-held Finale Bridge to Exit Plaza",
       exactSolution:
-        "Hamsy grabs Fuel Nut -> Nut-Jetpacks to Mid-Balcony -> hops falling blocks -> Foxy holds Tower P1 Plate -> Hamsy pulls Finale Lever -> Finale Bridge & Exit Gate open -> both exit",
+        "Foxy swings Bird-Wire #1 -> holds Chasm P1 Plate -> Hamsy crosses bridge -> Fuel Nut #1 -> Nut-Jetpack to Mid-Balcony -> Fuel Nut #2 -> Nut-Jetpack to High Valve Balcony -> pulls Finale Lever -> drops and waits -> Foxy swings Bird-Wire #2 across 260px Finale Chasm -> holds Exit P1 Plate -> Hamsy crosses Finale Bridge -> both pass Exit Gate",
       softlockGuard:
-        "180px balcony height exceeds Fox Toss (174px) for pure Nut-Jetpack exclusivity; Fuel Nut regrows automatically if spent early",
+        "Both 180px climbs stay under the 235.75px Nut-Jetpack cap; both chasms (290px & 260px) exceed the 245px Shadow-Dash cap (zero bypass); Fuel Nuts regrow automatically",
     },
   ],
   spawnFoxy: { x: 48, y: 344 },
@@ -122,15 +122,13 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
     { x: 2360, y: 556, w: 180, h: 204, kind: "mossy" },
     // Landing Pier & Sluice Tower Approach Floor (after 290px Bird-Anchor Chasm)
     { x: 2830, y: 556, w: 690, h: 204, kind: "mossy" },
-    // Tower Mid-Balcony (y=376 -> 180px above y=556, strictly Nut-Jetpack exclusive!)
-    { x: 3370, y: 376, w: 150, h: 22, kind: "timber" },
-    // Upper Valve Balcony (y=356, reached via final falling blocks)
-    { x: 3690, y: 356, w: 160, h: 22, kind: "timber" },
-    // Lintel above Tower Upper Gate (gate-4-fin-hamsy at x=3720, y=284..356)
-    { x: 3720, y: 20, w: 18, h: 264, kind: "stone" },
+    // Tower Mid-Balcony (y=376 -> 180px above y=556, Nut-Jetpack #1 target & #2 launch)
+    { x: 3370, y: 376, w: 150, h: 20, kind: "stone" },
+    // High Valve Balcony (y=196 -> 180px above Mid-Balcony, chained Nut-Jetpack #2 target; 400px short of Exit Plaza = beyond drop-jump reach)
+    { x: 3260, y: 196, w: 140, h: 20, kind: "stone" },
 
-    // Twin-Lock Exit Plaza (after 260px Finale Bridge)
-    { x: 3780, y: 556, w: 200, h: 204, kind: "mossy" },
+    // Twin-Lock Exit Plaza (after 280px Finale Chasm & Foxy-held Finale Bridge)
+    { x: 3800, y: 556, w: 180, h: 204, kind: "mossy" },
     // Full-height archway lintel above Exit Brass Gate (gate-4-exit at x=3880, y=484..556)
     { x: 3880, y: 20, w: 18, h: 464, kind: "stone" },
   ],
@@ -166,9 +164,9 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
       id: "bridge-4-finale",
       x: 3520,
       y: 556,
-      w: 260,
+      w: 280,
       h: 18,
-      controlledBy: ["valve-4-fin-hamsy"],
+      controlledBy: ["plate-4-exit-foxy"],
       defaultExtended: false,
     },
   ],
@@ -198,14 +196,6 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
       controlledBy: ["valve-4-up-2"],
     },
     {
-      id: "gate-4-fin-hamsy",
-      x: 3720,
-      y: 284,
-      w: 18,
-      h: 72,
-      controlledBy: ["plate-4-fin-foxy"],
-    },
-    {
       id: "gate-4-exit",
       x: 3880,
       y: 484,
@@ -231,10 +221,10 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
     },
     {
       id: "valve-4-fin-hamsy",
-      x: 3764,
-      y: 356,
+      x: 3330,
+      y: 196,
       kind: "lever",
-      label: "EXIT BRIDGE & GATE",
+      label: "FINALE LEVER",
     },
   ],
   plates: [
@@ -255,15 +245,24 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
       weightRule: "foxy",
     },
     {
-      id: "plate-4-fin-foxy",
-      x: 3450,
+      id: "plate-4-exit-foxy",
+      x: 3824,
       y: 548,
       w: 52,
       h: 8,
       weightRule: "foxy",
     },
   ],
-  birdRopes: [{ id: "rope-4-chasm", x: 2685, y: 390, ropeLength: 145 }],
+  birdRopes: [
+    { id: "rope-4-chasm", x: 2685, y: 390, ropeLength: 145 },
+    {
+      id: "rope-4-exit",
+      x: 3665,
+      y: 392,
+      ropeLength: 150,
+      unlockedBy: ["valve-4-fin-hamsy"],
+    },
+  ],
   hazards: [
     { id: "pit-4-open", x: 624, y: 732, w: 252, h: 28, kind: "gears" },
     { id: "pit-4-low-1", x: 1422, y: 732, w: 296, h: 28, kind: "gears" },
@@ -301,9 +300,12 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
     { id: "1-4-e", x: 1240, y: 536 },
     { id: "1-4-f", x: 1800, y: 548 },
     { id: "1-4-g", x: 2685, y: 460 },
-    { id: "1-4-h", x: 3450, y: 326 },
+    { id: "1-4-h", x: 3330, y: 170 },
   ],
-  fuelNuts: [{ id: "nut-4-1", x: 3250, y: 536 }],
+  fuelNuts: [
+    { id: "nut-4-1", x: 3250, y: 536 },
+    { id: "nut-4-2", x: 3440, y: 356 },
+  ],
   checkpoints: [
     { id: "cp-4-1", x: 560, y: 400 },
     { id: "cp-4-2", x: 920, y: 368 },
@@ -333,9 +335,14 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
       text: "FOXY: [F] Decoy Swoop-Bird -> [E] Bobbing Bird-Anchor across 290px chasm!",
     },
     {
-      x: 3250,
-      y: 488,
-      text: "HAMSY: Grab Fuel Nut -> [Enter] Jetpack up! · FOXY: Hold Tower P1 Plate!",
+      x: 3200,
+      y: 470,
+      text: "HAMSY: Grab Fuel Nut #1 -> [Enter] Jetpack 180px up! Grab Nut #2 -> Jetpack again to High Lever!",
+    },
+    {
+      x: 3500,
+      y: 500,
+      text: "FOXY: [E] Bird-Wire #2 swings across 260px Finale Chasm once Hamsy pulls the High Lever!",
     },
   ],
   banter: [
@@ -372,7 +379,7 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
     {
       id: "b4-finale",
       speaker: "hamsy",
-      text: "Fuel Acorn ready—hold that tower plate while I fire the Nut-Jetpack!",
+      text: "Two Fuel Acorns, two Nut-Jetpacks—hold steady, Foxy, I'll pull the High Lever and wake your second Bird-Wire!",
       triggerX: 3180,
     },
   ],
@@ -445,26 +452,7 @@ export const ACT1_STAGE_4_LEVEL: LevelDef = {
           fallSec: 0.45,
           respawnSec: 1.8,
         },
-        {
-          id: "fall-4-fin-1",
-          x: 3546,
-          y: 368,
-          w: 48,
-          h: 20,
-          shakeSec: 0.95,
-          fallSec: 0.45,
-          respawnSec: 1.8,
-        },
-        {
-          id: "fall-4-fin-2",
-          x: 3620,
-          y: 360,
-          w: 48,
-          h: 20,
-          shakeSec: 0.95,
-          fallSec: 0.45,
-          respawnSec: 1.8,
-        },
+
       ],
       trapPlatforms: [
         {
