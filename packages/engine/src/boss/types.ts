@@ -15,7 +15,16 @@ export type BossBehaviorState =
 export type BossSpriteVariant =
   | "aristocrat"
   | "cracked_porcelain"
-  | "brass_skeleton";
+  | "brass_skeleton"
+  | "foundry_tread_crusher"
+  | "foundry_ceiling_crawler"
+  | "foundry_twin_pincer";
+
+export type BossMovementMode =
+  | "hover"
+  | "ground_tread"
+  | "ceiling_rail"
+  | "twin_pincer";
 
 export type BossAttackKind =
   | "radial_volley"
@@ -49,6 +58,8 @@ export interface BossPhaseBlueprint {
   hudName: string;
   hudGlitch?: boolean;
   spriteVariant: BossSpriteVariant;
+  movementMode?: BossMovementMode;
+  ceilingRailY?: number;
   exposeMode: BossExposeMode;
   strikeMode: BossStrikeMode;
   staggerDurationSec: number;

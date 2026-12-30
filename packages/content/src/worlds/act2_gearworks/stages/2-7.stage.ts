@@ -1,12 +1,12 @@
 import type { BossStagePropConfig, LevelDef, StageModule } from "@hamsy/engine";
 import type { PolarityGearworksProps } from "../../../props/polarity_gearworks/types.js";
-import { DYNAMO_LEVIATHAN_BOSS_ID } from "../bosses/dynamo_leviathan.boss.js";
+import { FOUNDRY_COLOSSUS_BOSS_ID } from "../bosses/dynamo_leviathan.boss.js";
 import { GEARWORKS_THEME_ID } from "../gearworks.theme.js";
 
 const ACT2_STAGE_7_BOSS_CONFIG: BossStagePropConfig = {
-  bossId: DYNAMO_LEVIATHAN_BOSS_ID,
+  bossId: FOUNDRY_COLOSSUS_BOSS_ID,
   arenaBounds: { x: 20, y: 20, w: 1380, h: 640 },
-  spawnPos: { x: 960, y: 380 },
+  spawnPos: { x: 960, y: 584 },
   exitSealGateId: "boss-exit-seal",
   bonusSunseeds: 5,
   contraptions: [
@@ -82,7 +82,7 @@ const ACT2_STAGE_7_POLARITY: PolarityGearworksProps = {
 
 export const ACT2_STAGE_7_LEVEL: LevelDef = {
   id: "act2-7",
-  title: "ACT 2-7 · DYNAMO LEVIATHAN TURBINE HALL",
+  title: "ACT 2-7 · THE FOUNDRY COLOSSUS",
   themeId: GEARWORKS_THEME_ID,
   stageKind: "boss",
   worldWidth: 1520,
@@ -95,40 +95,40 @@ export const ACT2_STAGE_7_LEVEL: LevelDef = {
   puzzleFlow: [
     {
       id: "2-7-phase-1",
-      name: "Phase 1: Copper Dynamo Shell (Decoy Anvil & Steam Wheel)",
+      name: "Phase 1: Tread-Crusher Furnace (Decoy Anvil & Steam Overload)",
       zoneX: [20, 1400],
       foxyExclusiveRole:
-        "Bait the Dynamo Leviathan's searchlight dive onto an Anvil Pad with Decoy [F]",
+        "Bait The Foundry Colossus's grounded tread-crusher charge onto an Anvil Pad with Decoy [F]",
       hamsyExclusiveRole:
         "Roll through the 26px copper conduit underpass to the 32px central alcove and crank the Steam Overload Wheel",
       exactSolution:
-        "Foxy plants Decoy [F] on anvil-left/anvil-right -> Leviathan dives & staggers -> Hamsy rolls underpass & turns valve-steam-overload",
+        "Foxy plants Decoy [F] on anvil-left/anvil-right -> Colossus tread-charges & exposes furnace core -> Hamsy rolls underpass & turns valve-steam-overload",
       softlockGuard:
         "Sub-floor steps (y=684) and 32px wheel alcove let Hamsy exit freely; tall Foxy cannot enter 26-32px underpass",
     },
     {
       id: "2-7-phase-2",
-      name: "Phase 2: Overvolted Turbine (Rafter Bird & Dynamo Breaker)",
+      name: "Phase 2: Ceiling-Rail Slag Crawler (Rafter Bird & Foundry Breaker)",
       zoneX: [20, 1400],
       foxyExclusiveRole:
-        "Grab a newly woken Rafter Bird-Anchor [E] and swing through the Dynamo Counterweight Latch",
+        "Grab a newly woken Rafter Bird-Anchor [E] and swing through the Counterweight Latch to yank the Colossus off the ceiling rail",
       hamsyExclusiveRole:
-        "Duck Saw-Gear waves in the 26px conduit, grab a Fuel Acorn Nut, and Jetpack up the central shaft to pull the Dynamo Breaker",
+        "Dodge falling slag & saw-gears in the 26px conduit, grab a Fuel Acorn Nut, and Jetpack up the central shaft to pull the Foundry Breaker",
       exactSolution:
-        "Foxy swings rope-dynamo-left/right through counterweight-dynamo -> Hamsy Nut-Jetpacks to y=504 turbine balcony & pulls lever-dynamo-breaker",
+        "Foxy swings rope-dynamo-left/right through counterweight-dynamo -> Hamsy Nut-Jetpacks to y=504 foundry balcony & pulls lever-dynamo-breaker",
       softlockGuard:
         "Both Rafter Birds wake automatically on Phase 2 and regrowing Fuel Nuts guarantee infinite retry paths",
     },
     {
       id: "2-7-phase-3",
-      name: "Phase 3: Polarity Core Meltdown (Condenser Grounding & Clamp)",
+      name: "Phase 3: Twin-Pincer Boiler Siege (Condenser Grounding & Boiler Clamp)",
       zoneX: [20, 1400],
       foxyExclusiveRole:
-        "Hold or place Clockwork Decoy [F] on the P1 Grounding Plate to ground the polarity skeleton",
+        "Hold or place Clockwork Decoy [F] on the P1 Grounding Plate to ground the twin-pincer boiler chassis",
       hamsyExclusiveRole:
-        "Nut-Jetpack up the central shaft to the right turbine balcony to spin the Condenser Clamp while the plate stays held",
+        "Nut-Jetpack up the central shaft to the right foundry balcony to spin the Boiler Overload Clamp while the plate stays held",
       exactSolution:
-        "Foxy stands/decoys on plate-condenser-ground -> Leviathan grounds & staggers -> Hamsy Nut-Jetpacks to y=504 and activates valve-condenser-clamp",
+        "Foxy stands/decoys on plate-condenser-ground -> Colossus grounds & staggers -> Hamsy Nut-Jetpacks to y=504 and activates valve-condenser-clamp",
       softlockGuard:
         "Decoy [F] lasts 5.5s on plate-condenser-ground for both 2P co-op and solo Tab-swap clears; right-deck steps keep >=60px headroom above y=660",
     },
@@ -204,17 +204,17 @@ export const ACT2_STAGE_7_LEVEL: LevelDef = {
     {
       x: 260,
       y: 640,
-      text: "P1: Bait Dynamo Leviathan onto an Anvil Pad with Decoy [F] -> P2 rolls 26px conduit to Steam Wheel!",
+      text: "P1: Bait The Foundry Colossus onto an Anvil Pad with Decoy [F] -> P2 rolls 26px conduit to Steam Wheel!",
     },
     {
       x: 760,
       y: 472,
-      text: "Turbine Balconies: Fuel Nut-Jetpack up the center shaft for Dynamo Breaker (P2) & Condenser Clamp (P3)!",
+      text: "Foundry Balconies: Fuel Nut-Jetpack up the center shaft for Foundry Breaker (P2) & Boiler Clamp (P3)!",
     },
     {
       x: 576,
       y: 640,
-      text: "Phase 3: Hold or Decoy [F] the Grounding Plate while Hamsy clamps the Condenser!",
+      text: "Phase 3: Hold or Decoy [F] the Grounding Plate while Hamsy clamps the Twin-Pincer Boiler!",
     },
   ],
   banter: [],
@@ -227,7 +227,7 @@ export const ACT2_STAGE_7_LEVEL: LevelDef = {
 export const ACT2_STAGE_7_MODULE: StageModule = {
   id: "act2-7",
   worldId: "world_2_gearworks",
-  title: "2-7 · Dynamo Leviathan",
+  title: "2-7 · The Foundry Colossus",
   shortLabel: "2-7",
   difficulty: "hard",
   stageKind: "boss",

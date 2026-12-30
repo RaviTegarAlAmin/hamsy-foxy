@@ -15,9 +15,9 @@ import {
   validateLevelDesign,
 } from "@hamsy/engine";
 import {
-  DYNAMO_LEVIATHAN_BLUEPRINT,
-  DYNAMO_LEVIATHAN_BOSS_ID,
-  registerDynamoLeviathanBoss,
+  FOUNDRY_COLOSSUS_BLUEPRINT,
+  FOUNDRY_COLOSSUS_BOSS_ID,
+  registerFoundryColossusBoss,
 } from "../../content/src/worlds/act2_gearworks/bosses/dynamo_leviathan.boss.js";
 import { ACT2_STAGE_7_MODULE } from "../../content/src/worlds/act2_gearworks/stages/2-7.stage.js";
 import {
@@ -26,7 +26,7 @@ import {
   verifyGeneratedLevelHeadless,
 } from "../src/index.js";
 
-registerDynamoLeviathanBoss();
+registerFoundryColossusBoss();
 
 const getAct2BossLevel = () => {
   if (ACT2_STAGE_7_MODULE.source.kind !== "handcrafted") {
@@ -35,7 +35,21 @@ const getAct2BossLevel = () => {
   return ACT2_STAGE_7_MODULE.source.level;
 };
 
-describe("Act 2-7 Boss: Dynamo Leviathan", () => {
+describe("Act 2-7 Boss: The Foundry Colossus", () => {
+  it("defines 3 distinct industrial forms (grounded tread-crusher, ceiling-rail crawler, twin-pincer boiler)", () => {
+    expect(FOUNDRY_COLOSSUS_BLUEPRINT.id).toBe("foundry_colossus");
+    expect(FOUNDRY_COLOSSUS_BLUEPRINT.phases.map((p) => p.movementMode)).toEqual([
+      "ground_tread",
+      "ceiling_rail",
+      "twin_pincer",
+    ]);
+    expect(FOUNDRY_COLOSSUS_BLUEPRINT.phases.map((p) => p.spriteVariant)).toEqual([
+      "foundry_tread_crusher",
+      "foundry_ceiling_crawler",
+      "foundry_twin_pincer",
+    ]);
+  });
+
   it("passes deterministic level validation and 90-frame headless smoke verification", () => {
     const level = getAct2BossLevel();
     const val = validateLevelDesign(level);
@@ -51,7 +65,7 @@ describe("Act 2-7 Boss: Dynamo Leviathan", () => {
     const level = getAct2BossLevel();
     const report = verifyBossEncounterHeadless(level);
 
-    expect(report.bossId).toBe(DYNAMO_LEVIATHAN_BOSS_ID);
+    expect(report.bossId).toBe(FOUNDRY_COLOSSUS_BOSS_ID);
     expect(report.errors).toEqual([]);
     expect(report.ok).toBe(true);
     expect(report.phaseReports).toHaveLength(3);
@@ -72,7 +86,7 @@ describe("Act 2-7 Boss: Dynamo Leviathan", () => {
   it("completes defeat banter (escape pod to Clockwork Spire), opens boss-exit-seal, and lets Foxy & Hamsy walk into exitGate", () => {
     const level = getAct2BossLevel();
     const cfg = level.pluginProps!.boss as BossStagePropConfig;
-    const bp = getBossBlueprint(DYNAMO_LEVIATHAN_BOSS_ID) ?? DYNAMO_LEVIATHAN_BLUEPRINT;
+    const bp = getBossBlueprint(FOUNDRY_COLOSSUS_BOSS_ID) ?? FOUNDRY_COLOSSUS_BLUEPRINT;
     let state = createLevelStateFromDef(level, -1, 0);
     const runtime = ensureBossRuntime(state)!;
     const observedBanterTexts: string[] = [];
@@ -103,7 +117,7 @@ describe("Act 2-7 Boss: Dynamo Leviathan", () => {
     expect(runtime.hp).toBe(0);
     expect(runtime.behavior).toBe("defeated");
     expect(runtime.gramophoneActive).toBe(true);
-    for (const line of DYNAMO_LEVIATHAN_BLUEPRINT.defeatBanter) {
+    for (const line of FOUNDRY_COLOSSUS_BLUEPRINT.defeatBanter) {
       expect(observedBanterTexts).toContain(line.text);
     }
     expect(state.brassGates.find((g) => g.id === "boss-exit-seal")?.open).toBe(true);
@@ -141,7 +155,7 @@ describe("Act 2-7 Boss: Dynamo Leviathan", () => {
     };
 
     const cfg = level.pluginProps?.boss as BossStagePropConfig;
-    const bp = getBossBlueprint(cfg.bossId) ?? DYNAMO_LEVIATHAN_BLUEPRINT;
+    const bp = getBossBlueprint(cfg.bossId) ?? FOUNDRY_COLOSSUS_BLUEPRINT;
     let firstClip: string | null = null;
     for (let tick = 0; tick < 2400; tick += 1) {
       const rt = ensureBossRuntime(state);

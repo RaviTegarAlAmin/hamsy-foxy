@@ -28,6 +28,20 @@ const CORVUS_VARIANTS: readonly BossSpriteVariant[] = [
   "brass_skeleton",
 ];
 
+const FOUNDRY_VARIANTS: readonly BossSpriteVariant[] = [
+  "foundry_tread_crusher",
+  "foundry_ceiling_crawler",
+  "foundry_twin_pincer",
+];
+
+function isFoundryVariant(variant: BossSpriteVariant): boolean {
+  return (
+    variant === "foundry_tread_crusher" ||
+    variant === "foundry_ceiling_crawler" ||
+    variant === "foundry_twin_pincer"
+  );
+}
+
 const CORVUS_POSES: readonly CorvusPose[] = [
   "hover_1",
   "hover_2",
@@ -383,6 +397,195 @@ function bakeCorvusDefeated(offscreen: OffscreenFactory): OffscreenCanvasLike {
   ctx.lineTo(66, 76);
   ctx.stroke();
 
+  return c;
+}
+
+function bakeFoundryColossusPose(
+  offscreen: OffscreenFactory,
+  variant: BossSpriteVariant,
+  pose: CorvusPose,
+): OffscreenCanvasLike {
+  const [c, ctx] = offscreen(80, 76);
+  const ink = "#1e1620";
+  const isHover2 = pose === "hover_2";
+  const isAttack = pose === "dive_attack";
+  const isStaggered = pose === "staggered";
+
+  const shiftY = isStaggered ? 4 : isHover2 ? 1 : 0;
+
+  if (variant === "foundry_tread_crusher") {
+    // Twin brass steam exhaust stacks on top
+    ctx.fillStyle = "#5c3d22";
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(14, 4 + shiftY, 10, 16);
+    ctx.strokeRect(14, 4 + shiftY, 10, 16);
+    ctx.fillRect(56, 4 + shiftY, 10, 16);
+    ctx.strokeRect(56, 4 + shiftY, 10, 16);
+    ctx.fillStyle = isAttack ? "#ff7b3a" : "#d99e32";
+    ctx.fillRect(12, 2 + shiftY, 14, 4);
+    ctx.fillRect(54, 2 + shiftY, 14, 4);
+
+    // Armored riveted brass hull
+    ctx.fillStyle = "#8a5a2b";
+    ctx.fillRect(8, 18 + shiftY, 64, 36);
+    ctx.strokeRect(8, 18 + shiftY, 64, 36);
+
+    // Heavy front crusher plow
+    ctx.fillStyle = "#4c5a63";
+    ctx.beginPath();
+    ctx.moveTo(72, 24 + shiftY);
+    ctx.lineTo(79, 52 + shiftY);
+    ctx.lineTo(72, 54 + shiftY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing furnace core grille
+    ctx.fillStyle = isStaggered ? "#ffe45c" : isAttack ? "#ff4d3a" : "#ff8c2b";
+    ctx.fillRect(24, 25 + shiftY, 32, 22);
+    ctx.strokeRect(24, 25 + shiftY, 32, 22);
+    ctx.fillStyle = "#2b1d1c";
+    for (let gx = 30; gx <= 50; gx += 6) {
+      ctx.fillRect(gx, 26 + shiftY, 2, 20);
+    }
+
+    // Caterpillar tread housing & bogie wheels
+    ctx.fillStyle = "#333c42";
+    ctx.fillRect(6, 54, 68, 20);
+    ctx.strokeRect(6, 54, 68, 20);
+    ctx.fillStyle = "#d99e32";
+    for (const wx of [16, 32, 48, 64]) {
+      ctx.beginPath();
+      ctx.arc(wx, 64, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (variant === "foundry_ceiling_crawler") {
+    // Upper ceiling-rail clamp jaws
+    ctx.fillStyle = "#4c5a63";
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(10, 2, 16, 16);
+    ctx.strokeRect(10, 2, 16, 16);
+    ctx.fillRect(54, 2, 16, 16);
+    ctx.strokeRect(54, 2, 16, 16);
+    ctx.fillStyle = "#e3b254";
+    ctx.fillRect(14, 6, 8, 8);
+    ctx.fillRect(58, 6, 8, 8);
+
+    // Inverted armored brass chassis
+    ctx.fillStyle = "#7a4e26";
+    ctx.fillRect(8, 16 + shiftY, 64, 34);
+    ctx.strokeRect(8, 16 + shiftY, 64, 34);
+
+    // Downward-facing molten slag chute & furnace belly
+    ctx.fillStyle = isAttack ? "#ff4d3a" : "#ff9b30";
+    ctx.beginPath();
+    ctx.moveTo(22, 50 + shiftY);
+    ctx.lineTo(58, 50 + shiftY);
+    ctx.lineTo(50, 68 + shiftY);
+    ctx.lineTo(30, 68 + shiftY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Copper polarity coils on flanks
+    ctx.fillStyle = "#4fb8c9";
+    ctx.fillRect(12, 24 + shiftY, 10, 18);
+    ctx.strokeRect(12, 24 + shiftY, 10, 18);
+    ctx.fillRect(58, 24 + shiftY, 10, 18);
+    ctx.strokeRect(58, 24 + shiftY, 10, 18);
+
+    // Central industrial optic lens
+    ctx.fillStyle = isStaggered ? "#7f8c96" : "#ffe45c";
+    ctx.beginPath();
+    ctx.arc(40, 34 + shiftY, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // foundry_twin_pincer: split boiler core flanked by twin brass pincer arms
+    ctx.fillStyle = "#5c341d";
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.8;
+    // Left & right armored boiler halves
+    ctx.fillRect(18, 12 + shiftY, 44, 46);
+    ctx.strokeRect(18, 12 + shiftY, 44, 46);
+
+    // Exposed overloaded furnace boiler core
+    ctx.fillStyle = isStaggered ? "#ffe45c" : "#ff4438";
+    ctx.beginPath();
+    ctx.arc(40, 35 + shiftY, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fff1a8";
+    ctx.beginPath();
+    ctx.arc(40, 35 + shiftY, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Left hydraulic pincer claw
+    const clawOpen = isAttack ? 6 : 2;
+    ctx.fillStyle = "#d99e32";
+    ctx.beginPath();
+    ctx.moveTo(18, 26 + shiftY);
+    ctx.lineTo(3, 18 - clawOpen + shiftY);
+    ctx.lineTo(6, 36 + shiftY);
+    ctx.lineTo(3, 54 + clawOpen + shiftY);
+    ctx.lineTo(18, 44 + shiftY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Right hydraulic pincer claw
+    ctx.beginPath();
+    ctx.moveTo(62, 26 + shiftY);
+    ctx.lineTo(77, 18 - clawOpen + shiftY);
+    ctx.lineTo(74, 36 + shiftY);
+    ctx.lineTo(77, 54 + clawOpen + shiftY);
+    ctx.lineTo(62, 44 + shiftY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  return c;
+}
+
+function bakeFoundryFlash(offscreen: OffscreenFactory): OffscreenCanvasLike {
+  const [c, ctx] = offscreen(80, 76);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(6, 8, 68, 62);
+  return c;
+}
+
+function bakeFoundryDefeated(offscreen: OffscreenFactory): OffscreenCanvasLike {
+  const [c, ctx] = offscreen(80, 76);
+  const ink = "#1e1620";
+  // Broken caterpillar treads
+  ctx.fillStyle = "#333c42";
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2;
+  ctx.fillRect(6, 54, 68, 18);
+  ctx.strokeRect(6, 54, 68, 18);
+  // Cracked, tilted boiler chassis with blown top escape hatch
+  ctx.fillStyle = "#6e472b";
+  ctx.fillRect(14, 28, 52, 28);
+  ctx.strokeRect(14, 28, 52, 28);
+  // Blown open top cockpit hatch
+  ctx.fillStyle = "#d99e32";
+  ctx.beginPath();
+  ctx.moveTo(26, 28);
+  ctx.lineTo(14, 14);
+  ctx.lineTo(32, 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Darkened cracked furnace core
+  ctx.fillStyle = "#2b2533";
+  ctx.beginPath();
+  ctx.arc(40, 42, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   return c;
 }
 
@@ -1018,6 +1221,7 @@ export const BOSS_PLUGIN: MechanicPlugin = {
   bakeSprites(offscreen) {
     const sprites: Record<string, OffscreenCanvasLike> = {
       corvus_defeated: bakeCorvusDefeated(offscreen),
+      foundry_defeated: bakeFoundryDefeated(offscreen),
       feather: bakeFeatherSprite(offscreen),
       sawGear: bakeSawGearSprite(offscreen),
       crowDrone: bakeCrowDroneSprite(offscreen),
@@ -1032,6 +1236,18 @@ export const BOSS_PLUGIN: MechanicPlugin = {
       }
       sprites[`${variant}_flash`] = bakeCorvusFlash(offscreen, variant);
       // Backward-compat keys
+      sprites[variant] = sprites[`${variant}_hover_1`];
+    }
+
+    for (const variant of FOUNDRY_VARIANTS) {
+      for (const pose of CORVUS_POSES) {
+        sprites[`${variant}_${pose}`] = bakeFoundryColossusPose(
+          offscreen,
+          variant,
+          pose,
+        );
+      }
+      sprites[`${variant}_flash`] = bakeFoundryFlash(offscreen);
       sprites[variant] = sprites[`${variant}_hover_1`];
     }
 
@@ -1075,7 +1291,9 @@ export const BOSS_PLUGIN: MechanicPlugin = {
             : "hover_2";
     const spriteKey =
       runtime.behavior === "defeated"
-        ? "corvus_defeated"
+        ? isFoundryVariant(runtime.spriteVariant)
+          ? "foundry_defeated"
+          : "corvus_defeated"
         : `${runtime.spriteVariant}_${pose}`;
     const bossSprite =
       sprites[spriteKey] ?? sprites[runtime.spriteVariant] ?? sprites.aristocrat;

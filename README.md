@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="game/public/home-poster.jpg" alt="Hamsy & Foxy — Hero Poster featuring Foxy, Hamsy, and Baron Corvus" width="100%" />
+<img src="packages/client-web/public/home-poster.jpg" alt="Hamsy & Foxy — Hero Poster featuring Foxy, Hamsy, and Baron Corvus" width="100%" />
 
 # Hamsy & Foxy
 
 **A 2-Player Asymmetric Co-op 2D Puzzle-Platformer in Hi-Bit Woodland Clockwork Pixel Art**
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](game/tsconfig.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 [![Engine](https://img.shields.io/badge/Canvas_2D-60Hz_Fixed_Timestep-E67E22)](#technical-architecture)
 [![Multiplayer](https://img.shields.io/badge/Cloudflare_Workers-Durable_Objects_WebSockets-F38020?logo=cloudflare&logoColor=white)](#online-2-player-co-op--live-room-chat)
-[![PCG](https://img.shields.io/badge/Level_Design-Solver--Verified_2P_PCG-2ECC71)](#constructive-pcg--coupled-2-player-solver)
+[![PCG](https://img.shields.io/badge/Level_Design-Solver--Verified_2P_PCG-2ECC71)](#verification--coupled-2-player-solver)
 
 </div>
 
@@ -17,7 +17,7 @@
 
 ## Story & Premise
 
-High atop his **Overgrown Brass Clockwork Estate**, the monocled **Baron Corvus** and his mechanical **Crow Sentries** have seized the **Golden Sunseed Core**. Neither hero can infiltrate the clocktower alone—only by pairing nimble rooftop acrobatics with compact brass engineering can **Foxy** and **Hamsy** crack every lock-and-key courtyard, outsmart the sentries, and reclaim the Sunseed Core.
+High atop his **Overgrown Brass Clockwork Estate**, the monocled **Baron Corvus** and his mechanical **Crow Sentries** have seized the **Golden Sunseed Core**. Neither hero can infiltrate the estate alone—only by pairing nimble rooftop acrobatics with compact brass engineering can **Foxy** and **Hamsy** crack every lock-and-key courtyard, master the Polarity Gearworks, outsmart the sentries, and reclaim the Sunseed Core.
 
 <table>
   <tr>
@@ -34,6 +34,20 @@ High atop his **Overgrown Brass Clockwork Estate**, the monocled **Baron Corvus*
 
 ---
 
+## Campaign Summary (Act 1 – Act 2)
+
+- **Act 1 — Overgrown Clockwork Courtyard (`1-1` to `1-7`):**
+  - Introduces the asymmetric co-op toolset across 6 handcrafted & solver-verified stages: `26px` riveted copper tunnels, Brass Hamster Wheels & Gear Bridges, Bird-Anchor Rope Swings, Fox Toss, Clockwork Decoys, Mechanical Crow Sentries, and Fuel Acorn Nut-Jetpack verticality.
+  - **Act 1-7 Boss — Baron Corvus:** 3-phase co-op boss fight (Gilded Aristocrat → Cracked Porcelain → Exposed Brass Skeleton) enforcing strict 2-player Expose + Strike contraptions.
+- **Act 2 — The Grand Gearworks (`2-1` to `2-7`):**
+  - Introduces **Polarity Gearworks** mechanics: Foxy's **Magnet Tether (`Q`)**, Hamsy's **Repulsor Pulse (`O`)**, **Reversible Conveyor Belts**, **Overhead Magnet Rails**, **Polarity Relays & Pinwheels**, and **Magnet Counterweights** across 6 escalating co-op stages.
+  - **Act 2-7 Boss — The Foundry Colossus:** 3-phase industrial dreadnought boss with bespoke visual & movement modes:
+    1. *Phase 1 — Tread-Crusher Furnace:* Grounded brass chassis sweeping the foundry floor with steam-vent telegraphs & decoy-baited Anvil Pad exposure.
+    2. *Phase 2 — Ceiling-Rail Slag Crawler:* Inverted crawler clamped onto the upper foundry gantry rail, raining slag/sparks while Foxy swings the Rafter Bird Counterweight and Hamsy Jetpacks to the Foundry Breaker.
+    3. *Phase 3 — Twin-Pincer Boiler Siege:* Split twin-pincer boiler core with accelerated telegraphs, Condenser Plate grounding, and final boiler overload.
+
+---
+
 ## Meet the Asymmetric Duo
 
 Every stage is built around strict **two-player interdependence**—each hero brings exclusive traversal physics, clearances, and clockwork tools.
@@ -44,19 +58,14 @@ Every stage is built around strict **two-player interdependence**—each hero br
 
 | Hero | Archetype | Exclusive Abilities & Co-op Role |
 | :--- | :--- | :--- |
-| **Foxy (P1)** | *Sly Bipedal Woodland Rogue* | **Shadow Dash** across wide chasms · **Bird-Anchor Rope Swing** (ties his woven rope onto awake woodland birds at fixed pendulum length and pumps momentum) · **Fox Toss & Hamster Tower** (carries or launches Hamsy onto high ledges) · **Clockwork Decoy** (distracts Crow Sentries & holds heavy P1 plates) |
-| **Hamsy (P2)** | *Sturdy Brass-Goggled Mechanic* | **Compact Ball Roll** through `26px` riveted copper maintenance tunnels · **Brass Hamster Wheels & Wrench Levers** (powers gear bridges, elevators & gates for Foxy) · **Acorn Nut-Jetpack** (puzzle-gated vertical burst fueled by regrowing **Fuel Acorn Nuts**—never free-flight, never softlocked) |
+| **Foxy (P1)** | *Sly Bipedal Woodland Rogue* | **Shadow Dash** across wide chasms · **Bird-Anchor Rope Swing** (ties his woven rope onto awake woodland birds at fixed pendulum length and pumps momentum) · **Fox Toss & Hamster Tower** · **Clockwork Decoy (`F`)** · **Magnet Tether (`Q`, Act 2)** for polarity relays & overhead magnet rails |
+| **Hamsy (P2)** | *Sturdy Brass-Goggled Mechanic* | **Compact Ball Roll** through `26px` riveted copper maintenance tunnels · **Brass Hamster Wheels & Wrench Levers** · **Acorn Nut-Jetpack** (puzzle-gated vertical burst fueled by regrowing **Fuel Acorn Nuts**) · **Repulsor Pulse (`O`, Act 2)** for `+` polarity relays & magnet blocks |
 
 <p align="center">
   <img src="design/pixel/canonical_sprites_strip.png" alt="Canonical In-Game Sprite Poses for Foxy & Hamsy" width="90%" />
   <br/>
   <em>Canonical Hi-Bit sprite strip for Foxy (P1) and Hamsy (P2)</em>
 </p>
-
-### Signature Co-op Synergies
-- **Tunnel-to-Bridge Bypass:** Hamsy rolls through a `26px` copper pipe underneath a sealed gate and sprints inside a **Brass Hamster Wheel** to crank extend a **Gear Bridge** for Foxy.
-- **Bird-Anchor Pendulum & High Lever:** Foxy swings from an awake woodland bird perch to distract a **Mechanical Crow Sentry** with his **Clockwork Decoy**, clearing Hamsy's path to grab a **Fuel Acorn Nut** and jetpack up to a wrench lever.
-- **Fox Toss & Dual Exit:** Foxy boosts Hamsy up sheer stonework via **Fox Toss**, and both heroes must reach the exit arch together to clear the stage.
 
 ---
 
@@ -76,7 +85,7 @@ Every stage is built around strict **two-player interdependence**—each hero br
 | **Crouch / Ball Roll (`26px` Tunnels)** | `S` | `↓` or `K` | — |
 | **Primary Ability** *(Dash / Nut-Jetpack)* | `Left Shift` | `Enter` | — |
 | **Interact / Co-op Tool** *(Bird Rope, Toss, Wheel, Lever)* | `E` | `/` or `Enter` | — |
-| **Clockwork Decoy (`P1`)** | `F` or `Q` | — | — |
+| **Clockwork Decoy / Polarity Tool** | `F` (Decoy) / `Q` (Magnet) | `O` (Repulsor+) | — |
 | **Swap Hero (Solo Mode)** | — | — | `Tab` |
 | **Mute / Unmute Synth Audio** | — | — | `M` |
 
@@ -84,21 +93,23 @@ Every stage is built around strict **two-player interdependence**—each hero br
 
 ## Technical Architecture
 
+### npm Workspaces Monorepo (`packages/*`)
+- **`packages/protocol` (`@hamsy/protocol`):** Typed WebSocket message schemas and `15Hz` delta-compressed snapshot sync (`extractSnapshotDelta` / `applySnapshotDelta`).
+- **`packages/engine` (`@hamsy/engine`):** Zero-dependency `60Hz` fixed-timestep physics engine, Co-op Camera2D, `MechanicPlugin` registry, and Boss Engine V2 FSM (`state.pluginState.boss`).
+- **`packages/content` (`@hamsy/content`):** World manifests, stage modules (`1-1`..`1-7`, `2-1`..`2-7`), boss blueprints (*Baron Corvus*, *The Foundry Colossus*), and Polarity Gearworks plugin.
+- **`packages/verifier` (`@hamsy/verifier`):** Constructive PCG compiler, coupled 2-player Dijkstra solver (`solveCoopLevel`), zero-teleport headless playtester, boss verifier, hurdle fuzzing, and camera/fairness gates.
+- **`packages/client-web` (`@hamsy/client-web`):** Vite + TypeScript Canvas2D renderer, offscreen Hi-Bit `SpriteAtlas`, WebAudio procedural synth, touch controls, and room-isolated floating live chat.
+- **`packages/server-edge` (`@hamsy/server-edge`):** Cloudflare Workers + SQLite Durable Objects (`CoopRoom`) with Hibernatable WebSockets.
+
 ### Online 2-Player Co-op & Live Room Chat
-- **Cloudflare Workers + SQLite Durable Objects:** Each room code maps deterministically (`idFromName`) to a dedicated `CoopRoom` Durable Object using **Hibernatable WebSockets** for ultra-low-latency relay and idle hibernation.
+- **Cloudflare Workers + SQLite Durable Objects:** Each room code maps deterministically (`idFromName`) to a dedicated `CoopRoom` Durable Object using **Hibernatable WebSockets** for low-latency relay and idle hibernation.
 - **15Hz Delta-Compressed Sync:** Host-authoritative entity synchronization with client-side interpolation for P2 and automatic disconnect/reconnect handling.
-- **Room-Isolated Floating Live Chat:** Lightweight in-room chat strictly scoped to the **2 active players** inside a running room (zero external accounts or persistent chat logs), rendered as a **draggable, transparency-adjustable floating bubble** that stays out of the action.
+- **Room-Isolated Floating Live Chat:** Scoped strictly to the 2 active players inside a running room, rendered as a draggable, transparency-adjustable floating bubble.
 
-### Constructive PCG & Coupled 2-Player Solver
-- **Modular Content Standard:** Worlds, stages, and interactive puzzle mechanics register cleanly through typed `WorldManifest`, `StageModule`, and `MechanicPlugin` contracts (`game/src/content/`).
-- **Deterministic Verification Pipeline (`game/src/pcg/`):**
-  1. **Kinematic Envelope Validator:** Exact `60Hz` integration of jump heights, dash arcs, `26px` tunnel clearances, and `18px` step-up tolerances.
-  2. **Coupled 2-Player Jump-Arc Dijkstra Solver (`solveCoopLevel`):** Proves every authored and procedurally assembled stage is solvable from spawn to dual-exit without teleports or impossible jumps, including regrowing **Fuel Acorn Nut** state transitions.
-  3. **Zero-Teleport Headless Playtester (`game/src/playtester.ts`):** Executes full frame-by-frame physics simulations in Vitest to verify 100% completion before build/deploy.
-
-### Zero-Dependency Engine & Audio
-- Pure **TypeScript + HTML5 Canvas2D** running on a deterministic `60Hz` fixed timestep.
-- Offscreen pixel-art `SpriteAtlas` baking + custom WebAudio `ProceduralAudio` synthesizer for crisp retro sound effects with zero external audio bloat.
+### Verification & Coupled 2-Player Solver
+1. **Kinematic Envelope Validator:** Exact `60Hz` integration of jump heights, dash arcs, `26px` tunnel clearances, and `18px` step-up tolerances.
+2. **Coupled 2-Player Jump-Arc Dijkstra Solver (`solveCoopLevel`):** Proves every authored and procedurally assembled stage is solvable from spawn to dual-exit without teleports or softlocks.
+3. **Zero-Teleport Headless Playtester & Boss Verifier (`packages/verifier`):** Executes full frame-by-frame physics simulations, solo-gate checks, camera/HUD safety gates, and hurdle fuzzing in Vitest.
 
 ---
 
@@ -109,34 +120,39 @@ Every stage is built around strict **two-player interdependence**—each hero br
 
 ### 1. Install Dependencies
 ```bash
-npm --prefix game install
+npm install
 ```
 
-### 2. Run Local Vite Dev Server (Offline / Local 2P / Solo Swap)
+### 2. Run Local Vite Client Dev Server (Offline / Local 2P / Solo Swap)
 ```bash
-npm --prefix game run dev
+npm run dev:client
 ```
 Open `http://localhost:5173` in your browser.
 
 ### 3. Run Local Cloudflare Multiplayer Server (WebSockets + Durable Objects)
 ```bash
-npm --prefix game run build
-npm --prefix game run cf:dev
+npm run build
+npm run dev
 ```
 Open two browser tabs at `http://localhost:8787`, click **Create Room** in Tab 1, and join with the `?room=CODE` invite URL or Room Code in Tab 2.
 
-### 4. Typecheck, Solver Suite & Production Build
+### 4. Full Verification Gate (Typecheck + Tests + Build + Wrangler Dry-Run)
 ```bash
-npm --prefix game run typecheck
-npm --prefix game test
-npm --prefix game run build
+npm run verify
+```
+Or run individual scripts:
+```bash
+npm run typecheck    # TypeScript project references & strict check
+npm test             # Full Vitest suite (solver, playtester, boss verifier, fuzz & camera gates)
+npm run build        # Production client bundle (@hamsy/client-web)
+npm run cf:dry-run   # Cloudflare Worker dry-run bundle check (@hamsy/server-edge)
 ```
 
-### 5. Deploy to Cloudflare Workers
+### 5. Deploy to Staging / Production
 ```bash
-npm --prefix game run cf:deploy
+npm run deploy:staging
 ```
-*(Production pushes to `main` also deploy automatically via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).)*
+*(Production pushes to `main` deploy via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).)*
 
 ---
 
@@ -144,17 +160,13 @@ npm --prefix game run cf:deploy
 
 ```text
 hamsy-foxy/
-├── game/
-│   ├── public/                 # Static assets & Hero Poster (home-poster.jpg)
-│   ├── src/
-│   │   ├── content/            # Modular WorldManifest, StageModules & MechanicPlugins
-│   │   ├── pcg/                # Constructive PCG chunks, compiler & 2P Dijkstra solver
-│   │   ├── engine.ts           # 60Hz fixed-timestep co-op physics & puzzle loop
-│   │   ├── sprites.ts          # Offscreen Hi-Bit pixel SpriteAtlas renderer
-│   │   ├── audio.ts            # WebAudio procedural retro SFX synthesizer
-│   │   ├── net.ts              # Hibernatable WebSocket room client & 15Hz sync
-│   │   └── playtester.ts       # Zero-teleport headless physics verifier
-│   ├── worker/                 # Cloudflare Worker entry & CoopRoom Durable Object
-│   └── tests/                  # Vitest physics, PCG solver & headless playtester suites
+├── packages/
+│   ├── protocol/               # @hamsy/protocol — WebSocket protocol & 15Hz delta sync
+│   ├── engine/                 # @hamsy/engine — 60Hz co-op physics, Camera2D & Boss Engine V2
+│   ├── content/                # @hamsy/content — Act 1 & Act 2 worlds, stages, bosses & plugins
+│   ├── verifier/               # @hamsy/verifier — PCG solver, headless playtester, boss & fairness suites
+│   ├── client-web/             # @hamsy/client-web — Vite app, Canvas2D renderer, SpriteAtlas, synth audio
+│   └── server-edge/            # @hamsy/server-edge — Cloudflare Worker & CoopRoom Durable Object
+├── scripts/                    # Cost trace & handoff verification helpers
 └── design/                     # Canonical Hi-Bit pixel art sheets, mockups & GDD specs
 ```
