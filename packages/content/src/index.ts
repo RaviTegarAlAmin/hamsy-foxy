@@ -15,10 +15,18 @@ export * from "./worlds/act1_courtyard/stages/1-4.stage.js";
 export * from "./worlds/act1_courtyard/stages/1-5.stage.js";
 export * from "./worlds/act1_courtyard/stages/1-6.stage.js";
 export * from "./worlds/act1_courtyard/stages/1-7.stage.js";
+export * from "./worlds/act3_botanical/stages/3-1.stage.js";
+export * from "./worlds/act3_botanical/stages/3-2.stage.js";
+export * from "./worlds/act3_botanical/stages/3-3.stage.js";
+export * from "./worlds/act3_botanical/stages/3-4.stage.js";
+export * from "./worlds/act3_botanical/stages/3-5.stage.js";
+export * from "./worlds/act3_botanical/stages/3-6.stage.js";
+export * from "./worlds/act3_botanical/stages/3-7.stage.js";
 
 export { ACT1_LEVELS } from "./levels/act1.js";
 
 export * from "./worlds/act1_courtyard/bosses/corvus_doppelganger.boss.js";
+export * from "./worlds/act3_botanical/bosses/bramble_sovereign.boss.js";
 export * from "./props/dynamic_kinetics.plugin.js";
 export * from "./props/polarity_gearworks.plugin.js";
 export * from "./props/botanical_conservatory.plugin.js";
