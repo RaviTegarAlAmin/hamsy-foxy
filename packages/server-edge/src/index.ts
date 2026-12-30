@@ -13,6 +13,7 @@ import {
   type RoomCutsceneRecord,
   type ServerPacket,
   applyRoomCutsceneVote,
+  isCoopPingKind,
   reconcileRoomCutscenePlayers,
   sanitizeChatText,
   startRoomCutscene,
@@ -248,6 +249,56 @@ export class GameRoom extends Server<Env> {
 
     if (parsed.type === "cutscene_vote") {
       await this.handleCutsceneVote(connection, parsed);
+      return;
+    }
+
+    if (
+      (parsed.type === "rtc_offer" || parsed.type === "rtc_answer") &&
+      typeof parsed.sdp === "string"
+    ) {
+      this.broadcast(message, [connection.id]);
+      return;
+    }
+
+    if (
+      parsed.type === "rtc_ice" &&
+      parsed.candidate &&
+      typeof parsed.candidate === "object"
+    ) {
+      this.broadcast(message, [connection.id]);
+      return;
+    }
+
+    if (
+      parsed.type === "voice_state" &&
+      typeof parsed.enabled === "boolean" &&
+      typeof parsed.muted === "boolean" &&
+      typeof parsed.speaking === "boolean"
+    ) {
+      this.broadcast(message, [connection.id]);
+      return;
+    }
+
+    if (parsed.type === "coop_ping") {
+      if (!isCoopPingKind(parsed.kind)) return;
+      const sender = this.resolveRole(connection);
+      const x =
+        typeof parsed.x === "number" && Number.isFinite(parsed.x)
+          ? Math.round(parsed.x)
+          : 0;
+      const y =
+        typeof parsed.y === "number" && Number.isFinite(parsed.y)
+          ? Math.round(parsed.y)
+          : 0;
+      const packet = JSON.stringify({
+        type: "coop_ping",
+        sender,
+        kind: parsed.kind,
+        x,
+        y,
+        ts: Date.now(),
+      } satisfies RoomServerPacket);
+      this.broadcast(packet);
       return;
     }
 

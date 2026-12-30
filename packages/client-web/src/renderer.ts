@@ -14,12 +14,24 @@ import {
   VIEW_H,
   VIEW_W,
 } from "@hamsy/engine";
+import { COOP_PING_LABELS, type CoopPingKind } from "@hamsy/protocol";
+
+export interface ActiveCoopPing {
+  sender: CharacterId;
+  kind: CoopPingKind;
+  x: number;
+  y: number;
+  ageSec: number;
+  durationSec: number;
+}
 
 export interface RenderViewOptions {
   camera?: CameraView;
   mode?: CameraViewMode;
   activeRole?: CharacterId;
   hudAlpha?: number;
+  activePings?: ActiveCoopPing[];
+  speaking?: { foxy?: boolean; hamsy?: boolean };
 }
 
 /**
@@ -59,6 +71,15 @@ export function renderGame(
   drawFoundryColossusDetails(ctx, state, t);
   drawEntities(ctx, state, atlas, t);
   drawHints(ctx, state);
+  if (viewOpts?.speaking?.foxy) {
+    drawSpeakingHalo(ctx, state.foxy.x + state.foxy.w / 2, state.foxy.y - 10, "#3cc7b2", t);
+  }
+  if (viewOpts?.speaking?.hamsy) {
+    drawSpeakingHalo(ctx, state.hamsy.x + state.hamsy.w / 2, state.hamsy.y - 10, "#ffd452", t);
+  }
+  if (viewOpts?.activePings && viewOpts.activePings.length > 0) {
+    drawCoopPings(ctx, state, viewOpts.activePings);
+  }
   ctx.restore();
 
   // 3. Off-screen partner pill in solo / online modes
@@ -74,7 +95,7 @@ export function renderGame(
   const hudAlpha = viewOpts?.hudAlpha ?? (nearTopHud ? 0.3 : 1.0);
   ctx.save();
   ctx.globalAlpha = hudAlpha;
-  drawHud(ctx, state, atlas);
+  drawHud(ctx, state, atlas, viewOpts?.speaking);
   for (const plugin of getMechanicPlugins()) {
     plugin.renderHud?.(ctx, state, atlas.pluginSprites[plugin.id] ?? {}, t);
   }
@@ -1131,7 +1152,73 @@ function formatHamsyToolHint(tools: GameState["activeTools"]["hamsy"]): string {
   return parts.join(" · ");
 }
 
-function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteAtlas): void {
+function drawSpeakingHalo(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  color: string,
+  t: number,
+): void {
+  const pulse = 1 + Math.sin(t * 14) * 0.22;
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = color;
+  for (let i = -1; i <= 1; i += 1) {
+    const h = (i === 0 ? 7 : 4) * pulse;
+    ctx.fillRect(Math.round(cx + i * 4 - 1), Math.round(cy - h / 2), 2, Math.round(h));
+  }
+  ctx.restore();
+}
+
+function drawCoopPings(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  pings: ActiveCoopPing[],
+): void {
+  ctx.save();
+  ctx.font = "bold 11px monospace";
+  ctx.textAlign = "center";
+  for (const ping of pings) {
+    const progress = Math.max(0, Math.min(1, ping.ageSec / Math.max(0.1, ping.durationSec)));
+    if (progress >= 1) continue;
+    const alpha = progress < 0.72 ? 1 : (1 - progress) / 0.28;
+    const bob = Math.sin(ping.ageSec * 10) * 3.5;
+    const actor = ping.sender === "hamsy" ? state.hamsy : state.foxy;
+    const cx = Math.round(actor.x + actor.w / 2);
+    const baseY = Math.round(actor.y - 26 + bob);
+    const accent = ping.sender === "hamsy" ? "#ffd452" : "#3cc7b2";
+    const label = COOP_PING_LABELS[ping.kind] ?? "HERE!";
+    const tw = Math.ceil(ctx.measureText(label).width) + 16;
+    const th = 20;
+    const bx = Math.round(cx - tw / 2);
+    const by = Math.round(baseY - th);
+
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(16, 22, 30, 0.94)";
+    ctx.fillRect(bx, by, tw, th);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx, by, tw, th);
+    ctx.beginPath();
+    ctx.moveTo(cx - 5, by + th);
+    ctx.lineTo(cx + 5, by + th);
+    ctx.lineTo(cx, by + th + 6);
+    ctx.closePath();
+    ctx.fillStyle = accent;
+    ctx.fill();
+
+    ctx.fillStyle = "#fff8e8";
+    ctx.fillText(label, cx, by + 14);
+  }
+  ctx.restore();
+}
+
+function drawHud(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  atlas: SpriteAtlas,
+  speaking?: { foxy?: boolean; hamsy?: boolean },
+): void {
   // Top-left P1 Foxy HUD
   ctx.fillStyle = "rgba(24, 19, 26, 0.88)";
   ctx.fillRect(14, 12, 248, 52);
@@ -1142,7 +1229,11 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
   ctx.fillStyle = "#3cc7b2";
   ctx.font = "bold 11px monospace";
   ctx.textAlign = "left";
-  ctx.fillText("P1 FOXY · SLY ROGUE", 66, 28);
+  ctx.fillText(
+    speaking?.foxy ? "P1 FOXY · SLY ROGUE 🎙" : "P1 FOXY · SLY ROGUE",
+    66,
+    28,
+  );
   ctx.fillStyle = "#ff5c6c";
   ctx.fillText("♥ ".repeat(state.foxy.hearts), 66, 43);
   ctx.fillStyle = "#d9c6a3";
@@ -1197,7 +1288,11 @@ function drawHud(ctx: CanvasRenderingContext2D, state: GameState, atlas: SpriteA
   ctx.fillStyle = "#ffd452";
   ctx.font = "bold 11px monospace";
   ctx.textAlign = "right";
-  ctx.fillText("P2 HAMSY · MECHANIC", VIEW_W - 66, 28);
+  ctx.fillText(
+    speaking?.hamsy ? "🎙 P2 HAMSY · MECHANIC" : "P2 HAMSY · MECHANIC",
+    VIEW_W - 66,
+    28,
+  );
   ctx.fillStyle = "#ff5c6c";
   ctx.fillText("♥ ".repeat(state.hamsy.hearts), VIEW_W - 66, 42);
 

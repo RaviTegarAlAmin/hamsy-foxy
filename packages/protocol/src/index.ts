@@ -15,6 +15,27 @@ import type { CutsceneSyncState, CutsceneVoteAction } from "./cutscene_sync.js";
 
 export type CharacterId = "foxy" | "hamsy";
 
+export type CoopPingKind = "here" | "jump" | "wait" | "ready";
+
+export const COOP_PING_LABELS: Record<CoopPingKind, string> = {
+  here: "HERE!",
+  jump: "JUMP ON ME!",
+  wait: "WAIT!",
+  ready: "READY!",
+};
+
+export function isCoopPingKind(value: unknown): value is CoopPingKind {
+  return value === "here" || value === "jump" || value === "wait" || value === "ready";
+}
+
+export interface CoopPingMessage {
+  sender: CharacterId;
+  kind: CoopPingKind;
+  x: number;
+  y: number;
+  ts: number;
+}
+
 export interface PlayerInput {
   left: boolean;
   right: boolean;
@@ -72,6 +93,18 @@ export type ClientPacket<TState = unknown, TDelta = unknown> =
       action: CutsceneVoteAction;
       sceneIndex?: number;
       turnIndex?: number;
+    }
+  | { type: "rtc_offer"; sdp: string }
+  | { type: "rtc_answer"; sdp: string }
+  | { type: "rtc_ice"; candidate: Record<string, unknown> }
+  | { type: "voice_state"; enabled: boolean; muted: boolean; speaking: boolean }
+  | {
+      type: "coop_ping";
+      sender: CharacterId;
+      kind: CoopPingKind;
+      x: number;
+      y: number;
+      ts: number;
     };
 
 export type ServerPacket<TState = unknown, TDelta = unknown> =
@@ -84,7 +117,19 @@ export type ServerPacket<TState = unknown, TDelta = unknown> =
   | { type: "chat"; id: number; sender: CharacterId; text: string; ts: number }
   | { type: "chat_history"; messages: ChatMessage[] }
   | { type: "chat_rate_limited"; message: string }
-  | { type: "cutscene_state"; state: CutsceneSyncState };
+  | { type: "cutscene_state"; state: CutsceneSyncState }
+  | { type: "rtc_offer"; sdp: string }
+  | { type: "rtc_answer"; sdp: string }
+  | { type: "rtc_ice"; candidate: Record<string, unknown> }
+  | { type: "voice_state"; enabled: boolean; muted: boolean; speaking: boolean }
+  | {
+      type: "coop_ping";
+      sender: CharacterId;
+      kind: CoopPingKind;
+      x: number;
+      y: number;
+      ts: number;
+    };
 
 export function normalizeRoomCode(raw: string): string {
   if (typeof raw !== "string") return "";

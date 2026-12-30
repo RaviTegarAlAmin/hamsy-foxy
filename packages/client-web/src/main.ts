@@ -43,10 +43,16 @@ import {
   RoomClient,
   applySnapshotDelta,
   generateRoomCode,
+  type CoopPingKind,
 } from "./net.js";
-import { renderGame } from "./renderer.js";
+import { type ActiveCoopPing, renderGame } from "./renderer.js";
 import { defaultSaveStore } from "./save.js";
 import { TouchGamepad, mergePlayerInput } from "./touch.js";
+import {
+  VoiceChatClient,
+  type VoiceSnapshot,
+  resolveFullscreenStrategy,
+} from "./voice.js";
 
 registerPcgStageCompiler(
   (spec) => generateValidatedCoopLevel(spec, solveCoopLevel).level,
@@ -88,6 +94,15 @@ const controlsPickerBtn = document.getElementById("btn-controls-picker") as HTML
 const controlsPopover = document.getElementById("controls-popover") as HTMLElement;
 const topBarEl = document.getElementById("top-bar") as HTMLElement;
 const btnMobileMenu = document.getElementById("btn-mobile-menu") as HTMLButtonElement;
+const btnFullscreen = document.getElementById("btn-fullscreen") as HTMLButtonElement;
+const iosFullscreenTip = document.getElementById("ios-fullscreen-tip") as HTMLElement;
+const btnDismissIosTip = document.getElementById("btn-dismiss-ios-tip") as HTMLButtonElement;
+const btnVoice = document.getElementById("btn-voice") as HTMLButtonElement;
+const btnVoiceMute = document.getElementById("btn-voice-mute") as HTMLButtonElement;
+const btnVoicePttMode = document.getElementById("btn-voice-ptt-mode") as HTMLButtonElement;
+const btnVoicePttHold = document.getElementById("btn-voice-ptt-hold") as HTMLButtonElement;
+const voiceStatusEl = document.getElementById("voice-status") as HTMLElement;
+const quickPingBar = document.getElementById("quick-ping-bar") as HTMLElement;
 const btnStory = document.getElementById("btn-story") as HTMLButtonElement;
 const portraitMedia = window.matchMedia("(pointer: coarse) and (orientation: portrait)");
 const cutscenePlayer = new CutscenePlayer();
@@ -409,17 +424,180 @@ function renderStageSelectors(): void {
   }
 }
 
+const PING_DURATION_SEC = 2.6;
+let activePings: ActiveCoopPing[] = [];
+let iosTipDismissed = false;
+let latestVoiceSnap: VoiceSnapshot = {
+  enabled: false,
+  muted: false,
+  pttMode: false,
+  pttActive: false,
+  localSpeaking: false,
+  remoteEnabled: false,
+  remoteMuted: false,
+  remoteSpeaking: false,
+  status: "off",
+  error: null,
+};
+
+function isNativeFullscreen(): boolean {
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+function updateFullscreenUi(): void {
+  const active = isNativeFullscreen() || gameShell.classList.contains("theater-mode");
+  btnFullscreen.textContent = active ? "⤢" : "⛶";
+  btnFullscreen.title = active ? "Exit Fullscreen" : "Enter Fullscreen / Theater Mode";
+  btnFullscreen.setAttribute("aria-pressed", String(active));
+  btnFullscreen.classList.toggle("active", active);
+}
+
+async function tryLockLandscape(): Promise<void> {
+  if (!window.matchMedia("(pointer: coarse)").matches) return;
+  try {
+    const orient = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: "landscape") => Promise<void>;
+    };
+    if (typeof orient?.lock === "function") {
+      await orient.lock("landscape");
+    }
+  } catch {
+    // Orientation lock may be rejected by browser or non-fullscreen context
+  }
+}
+
+async function toggleFullscreen(): Promise<void> {
+  const rootEl = gameShell as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  const doc = document as Document & {
+    webkitFullscreenEnabled?: boolean;
+    webkitExitFullscreen?: () => Promise<void> | void;
+  };
+  const hasNative =
+    typeof rootEl.requestFullscreen === "function" ||
+    typeof rootEl.webkitRequestFullscreen === "function";
+  const strategy = resolveFullscreenStrategy({
+    hasFullscreenMethod: hasNative,
+    fullscreenEnabled: doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled,
+    isFullscreen: isNativeFullscreen(),
+    isTheaterMode: gameShell.classList.contains("theater-mode"),
+  });
+
+  if (strategy === "exit_native") {
+    try {
+      if (typeof doc.exitFullscreen === "function") {
+        await doc.exitFullscreen();
+      } else if (typeof doc.webkitExitFullscreen === "function") {
+        await doc.webkitExitFullscreen();
+      }
+    } catch {
+      // ignore exit error
+    }
+  } else if (strategy === "enter_native") {
+    try {
+      if (typeof rootEl.requestFullscreen === "function") {
+        await rootEl.requestFullscreen();
+      } else if (typeof rootEl.webkitRequestFullscreen === "function") {
+        await rootEl.webkitRequestFullscreen();
+      }
+      await tryLockLandscape();
+    } catch {
+      // Fallback to theater mode if native request is rejected (e.g., iOS Safari)
+      document.body.classList.add("theater-mode");
+      gameShell.classList.add("theater-mode");
+      if (!iosTipDismissed) iosFullscreenTip.classList.remove("hidden");
+    }
+  } else if (strategy === "exit_theater") {
+    document.body.classList.remove("theater-mode");
+    gameShell.classList.remove("theater-mode");
+    iosFullscreenTip.classList.add("hidden");
+  } else {
+    document.body.classList.add("theater-mode");
+    gameShell.classList.add("theater-mode");
+    if (!iosTipDismissed) iosFullscreenTip.classList.remove("hidden");
+    await tryLockLandscape();
+  }
+  updateFullscreenUi();
+}
+
+function setOnlineControlsVisible(visible: boolean): void {
+  btnVoice.classList.toggle("hidden", !visible);
+  btnVoiceMute.classList.toggle("hidden", !visible);
+  btnVoicePttMode.classList.toggle("hidden", !visible);
+  btnVoicePttHold.classList.toggle("hidden", !visible || !latestVoiceSnap.pttMode);
+  quickPingBar.classList.toggle("hidden", !visible);
+  if (!visible) {
+    voiceStatusEl.classList.add("hidden");
+    voiceStatusEl.textContent = "";
+    activePings = [];
+  }
+}
+
+function updateVoiceUi(snap: VoiceSnapshot): void {
+  latestVoiceSnap = snap;
+  btnVoice.setAttribute("aria-pressed", String(snap.enabled));
+  btnVoice.classList.toggle("active", snap.enabled);
+  btnVoice.classList.toggle("speaking", snap.enabled && snap.localSpeaking);
+  btnVoice.classList.toggle("muted", snap.enabled && snap.muted);
+  if (!snap.enabled) {
+    btnVoice.textContent = snap.status === "connecting" ? "🎤 ..." : "🎤 Mic";
+  } else if (snap.muted) {
+    btnVoice.textContent = "🔇 Muted";
+  } else if (snap.pttMode && !snap.pttActive) {
+    btnVoice.textContent = "🎙 PTT";
+  } else {
+    btnVoice.textContent = snap.localSpeaking ? "🎙 Talking" : "🎙 Live";
+  }
+
+  btnVoiceMute.textContent = snap.muted ? "🔇 Mic: Muted" : "🎙 Mic: Unmuted";
+  btnVoicePttMode.textContent = snap.pttMode ? "PTT [V]: ON" : "PTT [V]: OFF";
+  btnVoicePttHold.classList.toggle("hidden", roomClient.role === null || !snap.pttMode);
+
+  if (snap.error) {
+    voiceStatusEl.textContent = snap.error;
+    voiceStatusEl.classList.remove("hidden");
+  } else {
+    voiceStatusEl.classList.add("hidden");
+    voiceStatusEl.textContent = "";
+  }
+}
+
+function getSpeakingState(): { foxy: boolean; hamsy: boolean } {
+  const role = roomClient.role;
+  if (role === "foxy") {
+    return { foxy: latestVoiceSnap.localSpeaking, hamsy: latestVoiceSnap.remoteSpeaking };
+  }
+  if (role === "hamsy") {
+    return { foxy: latestVoiceSnap.remoteSpeaking, hamsy: latestVoiceSnap.localSpeaking };
+  }
+  return { foxy: false, hamsy: false };
+}
+
+function triggerCoopPing(kind: CoopPingKind): void {
+  if (!inGame || roomClient.role === null) return;
+  const actor = roomClient.role === "hamsy" ? state.hamsy : state.foxy;
+  roomClient.sendCoopPing(kind, actor.x + actor.w / 2, actor.y);
+}
+
 function returnHome(): void {
   inGame = false;
   closeTopPopovers();
   cutscenePlayer.skip();
   setMobileDrawerOpen(false);
+  voiceChat.disable({ silent: true });
+  setOnlineControlsVisible(false);
   roomClient.disconnect();
   roomChat.setRoomActive(false);
   touchPad.setOnlineRole(null);
   touchPad.clearAll();
   keys.clear();
   showRoomBadge(null);
+  document.body.classList.remove("theater-mode");
+  gameShell.classList.remove("theater-mode");
+  iosFullscreenTip.classList.add("hidden");
+  updateFullscreenUi();
   homeErrorEl.textContent = "";
   gameShell.classList.add("hidden");
   homeScreen.classList.remove("hidden");
@@ -444,6 +622,16 @@ const roomChat = new RoomChatWidget({
   },
 });
 
+const voiceChat = new VoiceChatClient({
+  sendOffer: (sdp) => roomClient.sendRtcOffer(sdp),
+  sendAnswer: (sdp) => roomClient.sendRtcAnswer(sdp),
+  sendIce: (candidate) => roomClient.sendRtcIce(candidate),
+  sendVoiceState: (enabled, muted, speaking) =>
+    roomClient.sendVoiceState(enabled, muted, speaking),
+  isInitiator: () => roomClient.role === "foxy",
+  onStateChange: updateVoiceUi,
+});
+
 const roomClient = new RoomClient({
   onStatus: (status, detail) => {
     statusEl.textContent = detail;
@@ -451,6 +639,8 @@ const roomClient = new RoomClient({
       cutscenePlayer.clearOnlineSync();
     }
     if (status === "offline") {
+      voiceChat.disable({ silent: true });
+      setOnlineControlsVisible(false);
       roomChat.setRoomActive(false);
       touchPad.setOnlineRole(null);
       showRoomBadge(null);
@@ -459,6 +649,7 @@ const roomClient = new RoomClient({
   onRoleAssigned: (role, players) => {
     touchPad.setOnlineRole(role);
     showRoomBadge(roomClient.roomCode);
+    setOnlineControlsVisible(inGame);
     roomChat.setRoomActive(inGame, roomClient.roomCode);
     statusEl.textContent = `Room ${roomClient.roomCode} · You are ${role.toUpperCase()} (${players}/2 players)`;
     if (role === "foxy") {
@@ -472,6 +663,35 @@ const roomClient = new RoomClient({
         );
       }
     }
+  },
+  onPeerJoined: () => {
+    void voiceChat.handlePeerJoined();
+  },
+  onPeerLeft: () => {
+    voiceChat.handleRemoteVoiceState({ enabled: false, muted: false, speaking: false });
+  },
+  onRtcOffer: (sdp) => {
+    void voiceChat.handleOffer(sdp);
+  },
+  onRtcAnswer: (sdp) => {
+    void voiceChat.handleAnswer(sdp);
+  },
+  onRtcIce: (candidate) => {
+    void voiceChat.handleIce(candidate);
+  },
+  onVoiceState: (voiceState) => {
+    voiceChat.handleRemoteVoiceState(voiceState);
+  },
+  onCoopPing: (ping) => {
+    activePings = activePings.filter((p) => p.sender !== ping.sender);
+    activePings.push({
+      sender: ping.sender,
+      kind: ping.kind,
+      x: ping.x,
+      y: ping.y,
+      ageSec: 0,
+      durationSec: PING_DURATION_SEC,
+    });
   },
   onCutsceneState: (syncState) => {
     const role = roomClient.role;
@@ -664,6 +884,55 @@ btnMobileMenu.addEventListener("click", () => {
   setMobileDrawerOpen(!topBarEl.classList.contains("drawer-open"));
 });
 
+btnFullscreen.addEventListener("click", () => {
+  void toggleFullscreen();
+});
+document.addEventListener("fullscreenchange", updateFullscreenUi);
+document.addEventListener("webkitfullscreenchange", updateFullscreenUi);
+btnDismissIosTip.addEventListener("click", () => {
+  iosTipDismissed = true;
+  iosFullscreenTip.classList.add("hidden");
+});
+
+btnVoice.addEventListener("click", () => {
+  if (roomClient.role === null) return;
+  if (latestVoiceSnap.enabled) {
+    voiceChat.disable();
+  } else {
+    void voiceChat.enable();
+  }
+});
+btnVoiceMute.addEventListener("click", () => {
+  if (!latestVoiceSnap.enabled) {
+    void voiceChat.enable();
+  } else {
+    voiceChat.toggleMute();
+  }
+  closeTopPopovers();
+});
+btnVoicePttMode.addEventListener("click", () => {
+  voiceChat.setPttMode(!latestVoiceSnap.pttMode);
+  closeTopPopovers();
+});
+const startPttHold = (e: Event) => {
+  e.preventDefault();
+  voiceChat.setPushToTalk(true);
+};
+const endPttHold = () => {
+  voiceChat.setPushToTalk(false);
+};
+btnVoicePttHold.addEventListener("pointerdown", startPttHold);
+btnVoicePttHold.addEventListener("pointerup", endPttHold);
+btnVoicePttHold.addEventListener("pointercancel", endPttHold);
+btnVoicePttHold.addEventListener("pointerleave", endPttHold);
+
+for (const btn of quickPingBar.querySelectorAll<HTMLButtonElement>("[data-ping]")) {
+  btn.addEventListener("click", () => {
+    const kind = btn.dataset.ping as CoopPingKind | undefined;
+    if (kind) triggerCoopPing(kind);
+  });
+}
+
 const unlockAudioOnGesture = () => {
   audio.unlock();
 };
@@ -700,6 +969,23 @@ window.addEventListener("keydown", (e) => {
     toggleMute();
     return;
   }
+  if (e.code === "KeyV" && roomClient.role !== null && latestVoiceSnap.pttMode) {
+    voiceChat.setPushToTalk(true);
+    return;
+  }
+  if (roomClient.role !== null && !e.repeat) {
+    const pingMap: Record<string, CoopPingKind> = {
+      Digit1: "here",
+      Digit2: "jump",
+      Digit3: "wait",
+      Digit4: "ready",
+    };
+    const pingKind = pingMap[e.code];
+    if (pingKind) {
+      triggerCoopPing(pingKind);
+      return;
+    }
+  }
   if (
     roomClient.role === null &&
     ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyI", "KeyJ", "KeyK", "KeyL"].includes(e.code)
@@ -718,11 +1004,15 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("keyup", (e) => {
+  if (e.code === "KeyV") {
+    voiceChat.setPushToTalk(false);
+  }
   keys.delete(e.code);
 });
 
 window.addEventListener("beforeunload", () => {
   cutscenePlayer.dispose();
+  voiceChat.dispose();
   roomClient.disconnect();
   roomChat.dispose();
   touchPad.dispose();
@@ -944,11 +1234,19 @@ function frame(now: number): void {
     hudAlpha += (targetHudAlpha - hudAlpha) * Math.min(1, delta * 12);
     topBarEl.classList.toggle("hud-top-faded", nearTop);
 
+    if (activePings.length > 0) {
+      activePings = activePings
+        .map((p) => ({ ...p, ageSec: p.ageSec + delta }))
+        .filter((p) => p.ageSec < p.durationSec);
+    }
+
     renderGame(ctx, state, assets, {
       camera: viewCamera,
       mode: camMode,
       activeRole,
       hudAlpha,
+      activePings,
+      speaking: getSpeakingState(),
     });
   }
 

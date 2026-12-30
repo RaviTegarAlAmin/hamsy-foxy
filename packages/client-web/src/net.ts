@@ -2,22 +2,28 @@ import type { GameState, PlayerInput } from "@hamsy/engine";
 import {
   type CharacterId,
   type ChatMessage,
+  type CoopPingKind,
+  type CoopPingMessage,
   type CutsceneSyncState,
   type CutsceneVoteAction,
   type SnapshotDelta as ProtocolSnapshotDelta,
   applySnapshotDelta,
   extractSnapshotDelta,
   inputsEqual,
+  isCoopPingKind,
   normalizeRoomCode,
 } from "@hamsy/protocol";
 
 export {
   type ChatMessage,
+  type CoopPingKind,
+  type CoopPingMessage,
   type CutsceneSyncState,
   type CutsceneVoteAction,
   applySnapshotDelta,
   extractSnapshotDelta,
   inputsEqual,
+  isCoopPingKind,
   normalizeRoomCode,
 };
 
@@ -31,6 +37,7 @@ export interface NetCallbacks {
   onStatus: (status: NetStatus, detail: string) => void;
   onRoleAssigned: (role: CharacterId, players: number) => void;
   onPeerJoined?: (role: CharacterId) => void;
+  onPeerLeft?: (role: CharacterId) => void;
   onRemoteInput: (input: PlayerInput) => void;
   onHostSnapshot: (state: GameState) => void;
   onHostSnapshotDelta?: (delta: SnapshotDelta) => void;
@@ -38,6 +45,11 @@ export interface NetCallbacks {
   onChatHistory?: (messages: ChatMessage[]) => void;
   onChatRateLimited?: (retryAfterMs: number) => void;
   onCutsceneState?: (state: CutsceneSyncState) => void;
+  onRtcOffer?: (sdp: string) => void;
+  onRtcAnswer?: (sdp: string) => void;
+  onRtcIce?: (candidate: Record<string, unknown>) => void;
+  onVoiceState?: (state: { enabled: boolean; muted: boolean; speaking: boolean }) => void;
+  onCoopPing?: (ping: CoopPingMessage) => void;
 }
 
 export interface RoomClientOptions {
@@ -211,6 +223,7 @@ export class RoomClient {
           `Room ${this.roomCode} (${this.role?.toUpperCase()} · Partner joined!)`,
         );
       } else if (msg.type === "peer_left") {
+        this.cb.onPeerLeft?.((msg.role ?? msg.character) as CharacterId);
         this.cb.onStatus(
           "connected",
           `Room ${this.roomCode} (${this.role?.toUpperCase()} · Waiting for partner)`,
@@ -250,6 +263,35 @@ export class RoomClient {
         this.cb.onChatHistory?.(cleaned);
       } else if (msg.type === "chat_rate_limited") {
         this.cb.onChatRateLimited?.(Number(msg.retryAfterMs ?? 2000));
+      } else if (msg.type === "rtc_offer" && typeof msg.sdp === "string") {
+        this.cb.onRtcOffer?.(msg.sdp);
+      } else if (msg.type === "rtc_answer" && typeof msg.sdp === "string") {
+        this.cb.onRtcAnswer?.(msg.sdp);
+      } else if (
+        msg.type === "rtc_ice" &&
+        msg.candidate &&
+        typeof msg.candidate === "object"
+      ) {
+        this.cb.onRtcIce?.(msg.candidate as Record<string, unknown>);
+      } else if (
+        msg.type === "voice_state" &&
+        typeof msg.enabled === "boolean" &&
+        typeof msg.muted === "boolean" &&
+        typeof msg.speaking === "boolean"
+      ) {
+        this.cb.onVoiceState?.({
+          enabled: msg.enabled,
+          muted: msg.muted,
+          speaking: msg.speaking,
+        });
+      } else if (msg.type === "coop_ping" && isCoopPingKind(msg.kind)) {
+        this.cb.onCoopPing?.({
+          sender: msg.sender === "hamsy" ? "hamsy" : "foxy",
+          kind: msg.kind,
+          x: Number(msg.x ?? 0),
+          y: Number(msg.y ?? 0),
+          ts: Number(msg.ts ?? Date.now()),
+        });
       } else if (
         msg.type === "cutscene_state" &&
         msg.state &&
@@ -361,6 +403,52 @@ export class RoomClient {
           action,
           sceneIndex,
           turnIndex,
+        }),
+      );
+    }
+  }
+
+  sendRtcOffer(sdp: string): void {
+    if (isSocketOpen(this.ws)) {
+      this.ws.send(JSON.stringify({ type: "rtc_offer", sdp }));
+    }
+  }
+
+  sendRtcAnswer(sdp: string): void {
+    if (isSocketOpen(this.ws)) {
+      this.ws.send(JSON.stringify({ type: "rtc_answer", sdp }));
+    }
+  }
+
+  sendRtcIce(candidate: Record<string, unknown>): void {
+    if (isSocketOpen(this.ws)) {
+      this.ws.send(JSON.stringify({ type: "rtc_ice", candidate }));
+    }
+  }
+
+  sendVoiceState(enabled: boolean, muted: boolean, speaking: boolean): void {
+    if (isSocketOpen(this.ws)) {
+      this.ws.send(
+        JSON.stringify({
+          type: "voice_state",
+          enabled,
+          muted,
+          speaking,
+        }),
+      );
+    }
+  }
+
+  sendCoopPing(kind: CoopPingKind, x: number, y: number): void {
+    if (isSocketOpen(this.ws)) {
+      this.ws.send(
+        JSON.stringify({
+          type: "coop_ping",
+          sender: this.role ?? "foxy",
+          kind,
+          x: Math.round(x),
+          y: Math.round(y),
+          ts: Date.now(),
         }),
       );
     }

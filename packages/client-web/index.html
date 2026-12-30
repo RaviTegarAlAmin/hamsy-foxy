@@ -323,6 +323,37 @@
         justify-content: space-between;
         gap: 8px;
       }
+      .top-bar-quick-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .icon-pill-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-height: 28px;
+        padding: 4px 8px;
+        border-radius: 999px;
+        border-color: var(--border);
+        color: var(--amber);
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .icon-pill-btn.active {
+        border-color: var(--teal);
+        color: var(--teal);
+        background: rgba(26, 62, 62, 0.85);
+      }
+      .icon-pill-btn.speaking {
+        border-color: var(--teal);
+        box-shadow: 0 0 0 2px rgba(60, 199, 178, 0.45);
+      }
+      .icon-pill-btn.muted {
+        border-color: var(--coral);
+        color: var(--coral);
+      }
       .mobile-menu-btn {
         display: none;
         font-weight: 700;
@@ -917,6 +948,155 @@
         }
       }
 
+      /* ---------------- FULLSCREEN / IOS THEATER MODE ---------------- */
+      body.theater-mode {
+        padding: 0;
+        overflow: hidden;
+        height: 100dvh;
+      }
+      #game-shell.theater-mode {
+        position: fixed;
+        inset: 0;
+        z-index: 90;
+        width: 100dvw;
+        height: 100dvh;
+        max-width: none;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right)
+          env(safe-area-inset-bottom) env(safe-area-inset-left);
+        gap: 0;
+        justify-content: center;
+        background: #09131a;
+        overflow: hidden;
+      }
+      #game-shell.theater-mode #game-canvas {
+        width: 100%;
+        height: 100%;
+        max-width: 100dvw;
+        max-height: 100dvh;
+        object-fit: contain;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+      }
+      #game-shell.theater-mode .top-bar {
+        position: fixed;
+        top: max(6px, env(safe-area-inset-top));
+        left: max(8px, env(safe-area-inset-left));
+        width: auto;
+        max-width: calc(100dvw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
+        z-index: 95;
+        padding: 4px 8px;
+        border-width: 1px;
+        border-radius: 999px;
+        background: rgba(16, 24, 32, 0.78);
+        backdrop-filter: blur(6px);
+      }
+      #game-shell.theater-mode .brand,
+      #game-shell.theater-mode #net-status,
+      #game-shell.theater-mode .footer-bar {
+        display: none;
+      }
+      #game-shell.theater-mode .top-bar .controls-row {
+        display: none;
+      }
+      #game-shell.theater-mode .top-bar.drawer-open .controls-row {
+        display: flex;
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        width: min(440px, 88dvw);
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: rgba(16, 24, 32, 0.94);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      }
+      #game-shell.theater-mode .mobile-menu-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .ios-fullscreen-tip {
+        position: fixed;
+        top: max(48px, calc(env(safe-area-inset-top) + 42px));
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 100;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: min(92dvw, 420px);
+        padding: 6px 10px;
+        border: 1px solid var(--amber);
+        border-radius: 999px;
+        background: rgba(16, 24, 32, 0.94);
+        color: var(--text);
+        font-size: 11px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      }
+      .ios-fullscreen-tip button {
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 11px;
+      }
+
+      .voice-status-toast {
+        width: 100%;
+        text-align: center;
+        font-size: 11px;
+        color: var(--coral);
+        padding: 3px 8px;
+        border: 1px solid rgba(255, 117, 136, 0.45);
+        border-radius: 6px;
+        background: rgba(34, 18, 22, 0.85);
+      }
+
+      /* ---------------- 1-TAP CO-OP QUICK PINGS ---------------- */
+      .quick-ping-bar {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 6px;
+        border: 1px solid rgba(217, 158, 50, 0.45);
+        border-radius: 999px;
+        background: rgba(16, 24, 32, 0.84);
+        backdrop-filter: blur(6px);
+        z-index: 38;
+      }
+      .quick-ping-btn {
+        padding: 4px 9px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        border-color: rgba(217, 158, 50, 0.5);
+        color: var(--amber);
+        background: rgba(32, 42, 51, 0.9);
+        white-space: nowrap;
+      }
+      .quick-ping-btn:hover {
+        border-color: var(--teal);
+        color: var(--teal);
+      }
+      @media (pointer: coarse) and (orientation: landscape) {
+        .quick-ping-bar {
+          position: fixed;
+          top: max(6px, env(safe-area-inset-top));
+          right: max(10px, env(safe-area-inset-right));
+          max-width: calc(56dvw - env(safe-area-inset-right));
+          padding: 3px 5px;
+          gap: 3px;
+        }
+        .quick-ping-btn {
+          padding: 3px 7px;
+          font-size: 10px;
+        }
+      }
+
       /* ---------------- ROOM-ONLY FLOATING CHAT BUBBLE ---------------- */
       .room-chat-root {
         position: fixed;
@@ -1195,14 +1375,34 @@
             <div class="brand">HAMSY &amp; FOXY · ACT 1</div>
             <div id="net-status">Local 2-Player Mode (Shared Keyboard)</div>
           </div>
-          <button
-            id="btn-mobile-menu"
-            class="mobile-menu-btn"
-            type="button"
-            aria-expanded="false"
-          >
-            ☰ Menu
-          </button>
+          <div class="top-bar-quick-actions">
+            <button
+              id="btn-voice"
+              class="icon-pill-btn hidden"
+              type="button"
+              title="Toggle P2P Voice Chat"
+              aria-pressed="false"
+            >
+              🎤 Mic
+            </button>
+            <button
+              id="btn-fullscreen"
+              class="icon-pill-btn"
+              type="button"
+              title="Toggle Fullscreen / Theater Mode"
+              aria-pressed="false"
+            >
+              ⛶
+            </button>
+            <button
+              id="btn-mobile-menu"
+              class="mobile-menu-btn"
+              type="button"
+              aria-expanded="false"
+            >
+              ☰ Menu
+            </button>
+          </div>
         </div>
         <div class="controls-row">
           <button id="btn-home">Home</button>
@@ -1268,13 +1468,51 @@
               <button id="btn-touch-toggle" type="button" title="Toggle on-screen touch controls">
                 Touch Pad
               </button>
+              <button
+                id="btn-voice-mute"
+                class="hidden"
+                type="button"
+                title="Mute / Unmute microphone"
+              >
+                🎙 Mic: Unmuted
+              </button>
+              <button
+                id="btn-voice-ptt-mode"
+                class="hidden"
+                type="button"
+                title="Toggle Push-to-Talk mode (hold V or button)"
+              >
+                PTT [V]: OFF
+              </button>
+              <button
+                id="btn-voice-ptt-hold"
+                class="hidden"
+                type="button"
+                title="Hold to talk while PTT mode is ON"
+              >
+                Hold to Talk [V]
+              </button>
               <button id="btn-local" type="button">Local 2P</button>
             </div>
           </div>
         </div>
       </div>
 
+      <div id="ios-fullscreen-tip" class="ios-fullscreen-tip hidden" role="status">
+        <span>Tip: Share -&gt; Add to Home Screen for true iOS fullscreen</span>
+        <button id="btn-dismiss-ios-tip" type="button" aria-label="Dismiss tip">✕</button>
+      </div>
+
+      <div id="voice-status" class="voice-status-toast hidden" role="alert" aria-live="polite"></div>
+
       <canvas id="game-canvas"></canvas>
+
+      <div id="quick-ping-bar" class="quick-ping-bar hidden" role="group" aria-label="Co-op quick pings">
+        <button class="quick-ping-btn" data-ping="here" type="button" title="Hotkey: 1">HERE!</button>
+        <button class="quick-ping-btn" data-ping="jump" type="button" title="Hotkey: 2">JUMP ON ME!</button>
+        <button class="quick-ping-btn" data-ping="wait" type="button" title="Hotkey: 3">WAIT!</button>
+        <button class="quick-ping-btn" data-ping="ready" type="button" title="Hotkey: 4">READY!</button>
+      </div>
 
       <!-- ROOM-ONLY BOTTOM CHAT INPUT DOCK (desktop: between canvas & footer-bar; mobile: clamped between controls) -->
       <div id="room-chat-dock" class="room-chat-dock hidden"></div>
