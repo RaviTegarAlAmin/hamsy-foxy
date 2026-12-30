@@ -87,6 +87,17 @@ const POLARITY_2_5: PolarityGearworksProps = {
       latch: true,
       kind: "conduit_relay",
     },
+    {
+      id: "rel-2-5-crown",
+      x: 2840,
+      y: 436,
+      w: 32,
+      h: 32,
+      polarity: "plus",
+      targetId: "rel-2-5-crown",
+      latch: true,
+      kind: "pinwheel",
+    },
   ],
 };
 
@@ -122,12 +133,12 @@ export const ACT2_STAGE_5_LEVEL: LevelDef = {
     },
     {
       id: "2-5-aerial-gauntlet",
-      name: "Consecutive Curved Bird-Wire Chain & 2-Stage Nut-Jetpack Spire",
+      name: "Consecutive Curved Bird-Wire Chain & Gate-Locked Twin Nut-Jetpack Spire",
       zoneX: [1822, 3100],
       foxyExclusiveRole: "Cross conveyor bridge, chain two consecutive curved Bird-Wires across twin 240px chasms, and energize (-) Bridge Relay",
-      hamsyExclusiveRole: "Cross twin latched bridges, then chain two consecutive Fuel Acorn Nut-Jetpack climbs to Crown Spire and pull Exit Lever",
-      exactSolution: "Cross conv-2-5-a -> Foxy chains rope-2-5-a & rope-2-5-b -> activates rel-2-5-bridge -> Hamsy crosses -> boosts nut-2-5-1 (y=540) -> nut-2-5-2 (y=400) -> rolls duct & pulls valve-2-5-exit -> both exit",
-      softlockGuard: "Twin 240px chasms exceed Shadow Dash; vertical spire separation <= 280px; both Fuel Nuts regrow cleanly",
+      hamsyExclusiveRole: "Cross twin latched bridges, Nut-Jetpack to mid landing (y=500), pulse (+) Crown Relay to open the upper brass gate, collect the second nut and Nut-Jetpack again to crown (y=320), roll duct and pull Exit Lever",
+      exactSolution: "Cross conv-2-5-a -> Foxy chains rope-2-5-a & rope-2-5-b -> activates rel-2-5-bridge -> Hamsy crosses -> collects nut-2-5-1 & Nut-Jetpacks to mid landing (y=500) -> pulses rel-2-5-crown opening gate-2-5-crown -> crosses into annex, collects nut-2-5-2, returns & Nut-Jetpacks to crown (y=320) -> rolls duct & pulls valve-2-5-exit -> both exit",
+      softlockGuard: "Twin 240px chasms exceed Shadow Dash; mid gate blocks the second fuel nut until the latched plus relay opens it; both Fuel Nuts regrow cleanly",
     },
   ],
   spawnFoxy: { x: 48, y: 888 },
@@ -158,9 +169,9 @@ export const ACT2_STAGE_5_LEVEL: LevelDef = {
     { x: 2702, y: 680, w: 438, h: 440, kind: "stone" },
 
     // --- ZONE D: Consecutive 2-Stage Nut-Jetpack Spire ---
-    { x: 2846, y: 540, w: 120, h: 20, kind: "mossy" },
-    { x: 2710, y: 400, w: 186, h: 20, kind: "mossy" },
-    { x: 2776, y: 334, w: 68, h: 40, kind: "tunnel_roof" },
+    { x: 2800, y: 500, w: 200, h: 20, kind: "mossy" },
+    { x: 2710, y: 320, w: 186, h: 20, kind: "mossy" },
+    { x: 2776, y: 254, w: 68, h: 40, kind: "tunnel_roof" },
     { x: 3020, y: 20, w: 18, h: 588, kind: "stone" },
   ],
   gearBridges: [
@@ -194,6 +205,14 @@ export const ACT2_STAGE_5_LEVEL: LevelDef = {
       requireAll: true,
     },
     {
+      id: "gate-2-5-crown",
+      x: 2940,
+      y: 428,
+      w: 18,
+      h: 72,
+      controlledBy: ["rel-2-5-crown"],
+    },
+    {
       id: "gate-2-5-exit",
       x: 3020,
       y: 608,
@@ -203,7 +222,7 @@ export const ACT2_STAGE_5_LEVEL: LevelDef = {
     },
   ],
   valves: [
-    { id: "valve-2-5-exit", x: 2736, y: 400, kind: "lever", label: "EXIT GATE" },
+    { id: "valve-2-5-exit", x: 2736, y: 320, kind: "lever", label: "EXIT GATE" },
   ],
   plates: [],
   birdRopes: [
@@ -222,10 +241,11 @@ export const ACT2_STAGE_5_LEVEL: LevelDef = {
     { id: "2-5-c", x: 1428, y: 728 },
     { id: "2-5-d", x: 2242, y: 572 },
     { id: "2-5-e", x: 2582, y: 572 },
+    { id: "2-5-f", x: 2884, y: 280 },
   ],
   fuelNuts: [
     { id: "nut-2-5-1", x: 2800, y: 652 },
-    { id: "nut-2-5-2", x: 2920, y: 512 },
+    { id: "nut-2-5-2", x: 2979, y: 472 },
   ],
   checkpoints: [
     { id: "cp-2-5-b", x: 900, y: 940 },
