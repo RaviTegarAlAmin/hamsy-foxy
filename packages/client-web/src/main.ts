@@ -74,6 +74,18 @@ const ctx = canvas.getContext("2d")!;
 canvas.width = VIEW_W;
 canvas.height = VIEW_H;
 
+function syncGameCanvasBackingStore(): void {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const targetW = Math.min(VIEW_W * 2, Math.max(VIEW_W, Math.round(rect.width * dpr)));
+  const targetH = Math.round((targetW * VIEW_H) / VIEW_W);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+}
+
 const assets = new AssetManager();
 const audio = new ProceduralAudio();
 const statusEl = document.getElementById("net-status") as HTMLElement;
@@ -1240,6 +1252,8 @@ function frame(now: number): void {
         .filter((p) => p.ageSec < p.durationSec);
     }
 
+    syncGameCanvasBackingStore();
+    ctx.setTransform(canvas.width / VIEW_W, 0, 0, canvas.height / VIEW_H, 0, 0);
     renderGame(ctx, state, assets, {
       camera: viewCamera,
       mode: camMode,

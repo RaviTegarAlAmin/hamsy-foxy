@@ -1464,7 +1464,7 @@ export class CutscenePlayer {
     canvas.width = W;
     canvas.height = H;
     Object.assign(canvas.style, {
-      width: "min(96vw, 1080px)",
+      width: "min(96vw, 1344px)",
       maxHeight: "92vh",
       aspectRatio: "16 / 9",
       display: "block",
@@ -1574,13 +1574,31 @@ export class CutscenePlayer {
     this.rafId = requestAnimationFrame(this.tick);
   };
 
+  private syncBackingStore(): void {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.min(W * 2, Math.max(W, Math.round(rect.width * dpr)));
+    const targetH = Math.round((targetW * H) / W);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+  }
+
   private render(now: number): void {
     const ctx = this.ctx;
+    const canvas = this.canvas;
     const def = this.def;
-    if (!ctx || !def) return;
+    if (!ctx || !canvas || !def) return;
     const scene = def.scenes[this.sceneIndex];
     const turn = scene?.turns[this.turnIndex];
     if (!scene || !turn) return;
+
+    this.syncBackingStore();
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
 
     // 1. Dark comic-page matte backdrop
     ctx.fillStyle = "#080e14";
@@ -1794,6 +1812,7 @@ export class CutscenePlayer {
     }
 
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(
       entry.img,
       FRAME_RECT.x + clampedX + shakeX,
