@@ -84,6 +84,17 @@ const POLARITY_2_6: PolarityGearworksProps = {
       latch: true,
       kind: "conduit_relay",
     },
+    {
+      id: "rel-2-6-crown",
+      x: 2840,
+      y: 416,
+      w: 32,
+      h: 32,
+      polarity: "plus",
+      targetId: "rel-2-6-crown",
+      latch: true,
+      kind: "pinwheel",
+    },
   ],
 };
 
@@ -119,12 +130,12 @@ export const ACT2_STAGE_6_LEVEL: LevelDef = {
     },
     {
       id: "2-6-crown-finale",
-      name: "260px Bird-Wire Chasm & Consecutive 2-Stage Nut-Jetpack Crown",
+      name: "260px Bird-Wire Chasm & Gate-Locked Consecutive 2-Stage Nut-Jetpack Crown",
       zoneX: [2200, 3340],
       foxyExclusiveRole: "Swing curved Bird-Wire across 260px Dynamo Chasm and energize (-) Bridge Relay",
-      hamsyExclusiveRole: "Cross latched bridge, chain two consecutive Fuel Acorn Nut-Jetpack ascents to Dynamo Crown, roll 26px duct, and pull Leviathan Exit Lever",
-      exactSolution: "Foxy swings rope-2-6-a & activates rel-2-6-chasm -> Hamsy crosses -> boosts nut-2-6-1 (y=520) -> nut-2-6-2 (y=380) -> rolls duct & pulls valve-2-6-exit -> both exit to Boss 2-7",
-      softlockGuard: "260px chasm exceeds Shadow Dash; vertical crown span <= 280px; both Fuel Nuts regrow cleanly",
+      hamsyExclusiveRole: "Cross latched bridge, Nut-Jetpack to mid landing (y=480), pulse (+) Crown Relay to open the upper brass gate, collect the second nut and Nut-Jetpack again to Dynamo Crown (y=300), roll 26px duct, and pull Leviathan Exit Lever",
+      exactSolution: "Foxy swings rope-2-6-a & activates rel-2-6-chasm -> Hamsy crosses -> collects nut-2-6-1 & Nut-Jetpacks to mid landing (y=480) -> pulses rel-2-6-crown opening gate-2-6-crown -> crosses gate, collects nut-2-6-2 & Nut-Jetpacks to crown (y=300) -> rolls duct & pulls valve-2-6-exit -> both exit to Boss 2-7",
+      softlockGuard: "260px chasm exceeds Shadow Dash; the latched plus-relay gate guards the second crown fuel nut; both Fuel Nuts regrow cleanly",
     },
   ],
   spawnFoxy: { x: 48, y: 608 },
@@ -159,9 +170,9 @@ export const ACT2_STAGE_6_LEVEL: LevelDef = {
 
     // --- DYNAMO CHASM + 2-STAGE NUT-JETPACK CROWN ---
     { x: 2660, y: 660, w: 680, h: 200, kind: "stone" },
-    { x: 2856, y: 520, w: 120, h: 20, kind: "mossy" },
-    { x: 2720, y: 380, w: 186, h: 20, kind: "mossy" },
-    { x: 2786, y: 314, w: 68, h: 40, kind: "tunnel_roof" },
+    { x: 2800, y: 480, w: 200, h: 20, kind: "mossy" },
+    { x: 2720, y: 300, w: 186, h: 20, kind: "mossy" },
+    { x: 2786, y: 234, w: 68, h: 40, kind: "tunnel_roof" },
     { x: 3180, y: 20, w: 18, h: 568, kind: "stone" },
   ],
   gearBridges: [
@@ -218,6 +229,14 @@ export const ACT2_STAGE_6_LEVEL: LevelDef = {
       controlledBy: ["valve-2-6-reunite"],
     },
     {
+      id: "gate-2-6-crown",
+      x: 2940,
+      y: 408,
+      w: 18,
+      h: 72,
+      controlledBy: ["rel-2-6-crown"],
+    },
+    {
       id: "gate-2-6-exit",
       x: 3180,
       y: 588,
@@ -228,7 +247,7 @@ export const ACT2_STAGE_6_LEVEL: LevelDef = {
   ],
   valves: [
     { id: "valve-2-6-reunite", x: 2124, y: 436, kind: "lever", label: "LOWER GATE" },
-    { id: "valve-2-6-exit", x: 2746, y: 380, kind: "lever", label: "TO LEVIATHAN" },
+    { id: "valve-2-6-exit", x: 2746, y: 300, kind: "lever", label: "TO LEVIATHAN" },
   ],
   plates: [
     { id: "plate-2-6-f1", x: 1384, y: 652, w: 48, h: 8, weightRule: "foxy" },
@@ -250,12 +269,12 @@ export const ACT2_STAGE_6_LEVEL: LevelDef = {
     { id: "2-6-b", x: 1235, y: 580 },
     { id: "2-6-c", x: 1496, y: 416 },
     { id: "2-6-d", x: 2530, y: 566 },
-    { id: "2-6-e", x: 2820, y: 360 },
+    { id: "2-6-e", x: 2820, y: 280 },
   ],
   fuelNuts: [
     { id: "nut-2-6-split", x: 990, y: 632 },
     { id: "nut-2-6-1", x: 2800, y: 632 },
-    { id: "nut-2-6-2", x: 2930, y: 492 },
+    { id: "nut-2-6-2", x: 2979, y: 452 },
   ],
   checkpoints: [
     { id: "cp-2-6-b", x: 930, y: 660 },
