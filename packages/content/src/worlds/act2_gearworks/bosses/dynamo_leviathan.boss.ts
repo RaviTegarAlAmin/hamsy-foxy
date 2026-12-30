@@ -1,59 +1,61 @@
 import { registerBossBlueprint } from "@hamsy/engine";
 import type { BossBlueprint } from "@hamsy/engine";
 
-export const DYNAMO_LEVIATHAN_BOSS_ID = "dynamo_leviathan";
+export const FOUNDRY_COLOSSUS_BOSS_ID = "foundry_colossus";
+export const DYNAMO_LEVIATHAN_BOSS_ID = FOUNDRY_COLOSSUS_BOSS_ID;
 
-export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
-  id: DYNAMO_LEVIATHAN_BOSS_ID,
-  displayName: "BARON CORVUS — DYNAMO LEVIATHAN",
+export const FOUNDRY_COLOSSUS_BLUEPRINT: BossBlueprint = {
+  id: FOUNDRY_COLOSSUS_BOSS_ID,
+  displayName: "THE FOUNDRY COLOSSUS",
   maxHp: 3,
-  hitboxSize: { w: 72, h: 76 },
+  hitboxSize: { w: 80, h: 76 },
   hoverY: 310,
-  hoverBobAmp: 7,
-  hoverBobFreq: 2.8,
+  hoverBobAmp: 6,
+  hoverBobFreq: 2.6,
   springStiffness: 44,
   springDamping: 8.8,
   diveLockSec: 0.25,
   diveSpeed: 540,
-  maxTiltRad: 0.22,
+  maxTiltRad: 0.14,
   introBanter: [
     {
       speaker: "foxy",
-      text: "Found you, Baron Corvus! Shut down that brass dynamo and hand back our Sunseed Core!",
-      duration: 3.2,
+      text: "Whoa—that's no bird! Baron Corvus bolted his furnace foundry into a rolling brass dreadnought!",
+      duration: 3.3,
     },
     {
       speaker: "hamsy",
-      text: "Whoa—the whole turbine hall is crackling with copper coils and polarity rails!",
-      duration: 3.2,
+      text: "The Foundry Colossus! Look at those caterpillar treads and steam vents—bait it onto an Anvil Pad!",
+      duration: 3.4,
     },
     {
       speaker: "corvus",
-      text: "CAW-HA-HA! Behold my Dynamo Leviathan—forged from a thousand foundry volts!",
-      duration: 3.4,
+      text: "[SPEAKER] CAW-HA-HA! Crush them, Foundry Colossus! Full furnace pressure!",
+      duration: 3.2,
     },
   ],
   phases: [
     {
       phase: 1,
-      title: "Copper Dynamo Shell",
-      hudName: "DYNAMO LEVIATHAN — COPPER DYNAMO SHELL",
-      spriteVariant: "aristocrat",
+      title: "Tread-Crusher Furnace",
+      hudName: "FOUNDRY COLOSSUS — TREAD-CRUSHER FURNACE",
+      spriteVariant: "foundry_tread_crusher",
+      movementMode: "ground_tread",
       exposeMode: "decoy_anvil",
       strikeMode: "steam_overload_wheel",
-      staggerDurationSec: 5.5,
+      staggerDurationSec: 5.6,
       attacks: [
         {
-          id: "p1-radial-volley",
+          id: "p1-steam-slag-volley",
           kind: "radial_volley",
           telegraphSec: 0.85,
           activeSec: 0.9,
           cooldownSec: 0.65,
         },
         {
-          id: "p1-searchlight-dive",
+          id: "p1-tread-crusher-charge",
           kind: "searchlight_dive",
-          telegraphSec: 0.78,
+          telegraphSec: 0.8,
           activeSec: 1.35,
           cooldownSec: 0.7,
         },
@@ -61,17 +63,19 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
       onHitBanter: [
         {
           speaker: "hamsy",
-          text: "ZAP-CRACK! The steam overload ruptured its copper plating—the turbine is exposed!",
+          text: "CLANG-HISS! The Steam Overload blew its treads—it's clamping onto the upper foundry ceiling rail!",
           duration: 3.4,
         },
       ],
     },
     {
       phase: 2,
-      title: "Overvolted Turbine",
-      hudName: "DYNAMO LEVIATHAN — OVERVOLTED TURBINE",
+      title: "Ceiling-Rail Slag Crawler",
+      hudName: "FOUNDRY COLOSSUS — CEILING-RAIL CRAWLER",
       hudGlitch: true,
-      spriteVariant: "cracked_porcelain",
+      spriteVariant: "foundry_ceiling_crawler",
+      movementMode: "ceiling_rail",
+      ceilingRailY: 230,
       exposeMode: "bird_counterweight",
       strikeMode: "jetpack_bell_lever",
       staggerDurationSec: 6.0,
@@ -79,21 +83,21 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
       wakesBirdRopes: ["rope-dynamo-left", "rope-dynamo-right"],
       attacks: [
         {
-          id: "p2-saw-gear-wave",
+          id: "p2-slag-gear-drop",
           kind: "saw_gear_wave",
           telegraphSec: 0.85,
           activeSec: 0.95,
           cooldownSec: 0.65,
         },
         {
-          id: "p2-radial-volley",
+          id: "p2-ceiling-spark-rain",
           kind: "radial_volley",
           telegraphSec: 0.75,
           activeSec: 0.9,
           cooldownSec: 0.6,
         },
         {
-          id: "p2-searchlight-dive",
+          id: "p2-rail-slam-drop",
           kind: "searchlight_dive",
           telegraphSec: 0.78,
           activeSec: 1.25,
@@ -103,36 +107,37 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
       onEnterBanter: [
         {
           speaker: "foxy",
-          text: "Its porcelain faceplate cracked! Look at the overvolted turbine spinning inside!",
+          text: "It inverted onto the ceiling gantry! Watch the molten slag and sparks raining down!",
           duration: 3.2,
         },
         {
           speaker: "hamsy",
-          text: "I'll duck saw-gears in the 26px conduit—you swing the Rafter Bird to trip its counterweight!",
+          text: "Swing the Rafter Bird to trip the Counterweight Latch—I'll Jetpack up to pull the Foundry Breaker!",
           duration: 3.6,
         },
       ],
       onHitBanter: [
         {
           speaker: "foxy",
-          text: "Direct trip! That breaker blew the turbine casing right down to its polarity skeleton!",
+          text: "Direct trip! Its outer hull split apart into twin hydraulic pincers around the boiler core!",
           duration: 3.4,
         },
       ],
     },
     {
       phase: 3,
-      title: "Polarity Core Meltdown",
-      hudName: "DYNAMO LEVIATHAN — POLARITY CORE MELTDOWN",
+      title: "Twin-Pincer Boiler Siege",
+      hudName: "FOUNDRY COLOSSUS — TWIN-PINCER BOILER SIEGE",
       hudGlitch: true,
-      spriteVariant: "brass_skeleton",
+      spriteVariant: "foundry_twin_pincer",
+      movementMode: "twin_pincer",
       exposeMode: "condenser_grounding",
       strikeMode: "condenser_clamp",
       staggerDurationSec: 5.8,
       dropHeartAcorn: true,
       attacks: [
         {
-          id: "p3-dual-shockwave",
+          id: "p3-boiler-shockwave",
           kind: "dual_shockwave",
           telegraphSec: 0.75,
           activeSec: 1.0,
@@ -140,7 +145,7 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
           speedScale: 1.35,
         },
         {
-          id: "p3-drone-summon",
+          id: "p3-foundry-drones",
           kind: "drone_summon",
           telegraphSec: 0.8,
           activeSec: 0.85,
@@ -148,7 +153,7 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
           speedScale: 1.35,
         },
         {
-          id: "p3-saw-gear-wave",
+          id: "p3-pincer-saw-sweep",
           kind: "saw_gear_wave",
           telegraphSec: 0.72,
           activeSec: 0.95,
@@ -159,7 +164,7 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
       onEnterBanter: [
         {
           speaker: "hamsy",
-          text: "Core meltdown! Ground it on the Condenser Plate with Decoy [F] so I can clamp the top valve!",
+          text: "Boiler siege! Ground its twin pincers on the Condenser Plate with Decoy [F] so I can overload the top clamp!",
           duration: 3.6,
         },
       ],
@@ -168,7 +173,7 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
   defeatBanter: [
     {
       speaker: "hamsy",
-      text: "KABOOM-CLANG! The Dynamo Leviathan shorted out—look, the top hatch is blowing open!",
+      text: "KABOOM-CLANG! The Foundry Colossus's boiler overloaded—look, the top escape hatch is blowing open!",
       duration: 3.4,
     },
     {
@@ -183,14 +188,18 @@ export const DYNAMO_LEVIATHAN_BLUEPRINT: BossBlueprint = {
     },
     {
       speaker: "foxy",
-      text: "He escaped toward The Clockwork Spire! Let's head through the Dynamo Gate and chase him up the Summit!",
+      text: "He escaped toward The Clockwork Spire! Let's head through the Foundry Gate and chase him up the Summit!",
       duration: 3.8,
     },
   ],
 };
 
-export function registerDynamoLeviathanBoss(): void {
-  registerBossBlueprint(DYNAMO_LEVIATHAN_BLUEPRINT);
+export const DYNAMO_LEVIATHAN_BLUEPRINT = FOUNDRY_COLOSSUS_BLUEPRINT;
+
+export function registerFoundryColossusBoss(): void {
+  registerBossBlueprint(FOUNDRY_COLOSSUS_BLUEPRINT);
 }
 
-registerDynamoLeviathanBoss();
+export const registerDynamoLeviathanBoss = registerFoundryColossusBoss;
+
+registerFoundryColossusBoss();

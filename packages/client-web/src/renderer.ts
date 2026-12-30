@@ -56,6 +56,7 @@ export function renderGame(
       plugin.render(ctx, state, atlas.pluginSprites[plugin.id] ?? {}, t);
     }
   }
+  drawFoundryColossusDetails(ctx, state, t);
   drawEntities(ctx, state, atlas, t);
   drawHints(ctx, state);
   ctx.restore();
@@ -91,6 +92,129 @@ export function renderGame(
       `Sunseeds: ${state.totalSunseeds} · Press R to Replay or Pick Another Stage`,
     );
   }
+}
+
+function drawFoundryColossusDetails(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  t: number,
+): void {
+  const boss = state.pluginState?.boss as
+    | {
+        bossId?: string;
+        spriteVariant?: string;
+        behavior?: string;
+        phase?: number;
+        x?: number;
+        y?: number;
+        vx?: number;
+        facing?: number;
+        arenaBounds?: { x: number; y: number; w: number; h: number };
+      }
+    | undefined;
+  if (!boss) return;
+  const variant = boss.spriteVariant ?? "";
+  const isFoundry =
+    boss.bossId === "foundry_colossus" || variant.startsWith("foundry_");
+  if (!isFoundry) return;
+
+  const bx = boss.x ?? 0;
+  const by = boss.y ?? 0;
+  const bw = 80;
+  const bh = 76;
+  const cx = bx + bw / 2;
+  const cy = by + bh / 2;
+  const bounds = boss.arenaBounds ?? { x: 20, y: 20, w: 1380, h: 640 };
+
+  ctx.save();
+
+  // 1. Upper Foundry Ceiling Gantry Rail (Phase 2 crawler track)
+  const railY = 222;
+  ctx.fillStyle = "#2d353b";
+  ctx.strokeStyle = "#1a141c";
+  ctx.lineWidth = 2;
+  ctx.fillRect(bounds.x + 8, railY, bounds.w - 16, 12);
+  ctx.strokeRect(bounds.x + 8, railY, bounds.w - 16, 12);
+  ctx.fillStyle = boss.phase === 2 ? "#ff9b30" : "#8a6230";
+  for (let rx = bounds.x + 28; rx < bounds.x + bounds.w - 28; rx += 48) {
+    ctx.fillRect(rx, railY + 4, 16, 4);
+  }
+
+  if (boss.behavior === "defeated") {
+    // Rising defeat steam plumes from blown top boiler hatch
+    for (let i = 0; i < 4; i += 1) {
+      const rise = (t * 60 + i * 18) % 54;
+      ctx.fillStyle = `rgba(218, 240, 248, ${(0.65 * (1 - rise / 54)).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(cx + Math.sin(t * 5 + i) * 7, by + 18 - rise, 5 + rise * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 2. Phase-specific live industrial articulation & furnace core glow
+  const corePulse = 0.72 + Math.sin(t * 11) * 0.24;
+  if (variant === "foundry_tread_crusher") {
+    // Animated caterpillar tread teeth along bottom chassis
+    const treadShift = ((t * (Math.abs(boss.vx ?? 0) > 10 ? 90 : 28)) % 12);
+    ctx.fillStyle = "#e3b254";
+    for (let tx = bx + 10 + treadShift; tx < bx + bw - 10; tx += 12) {
+      ctx.fillRect(Math.round(tx), Math.round(by + bh - 4), 5, 3);
+    }
+    // Pulsing furnace core grille glow
+    ctx.fillStyle = `rgba(255, 148, 46, ${(corePulse * 0.45).toFixed(2)})`;
+    ctx.fillRect(Math.round(bx + 22), Math.round(by + 23), 36, 26);
+    // Twin smokestack steam-vent jets during telegraph / attack
+    if (boss.behavior === "telegraph" || boss.behavior === "attack") {
+      for (const sx of [bx + 19, bx + 61]) {
+        for (let i = 0; i < 3; i += 1) {
+          const rise = (t * 110 + i * 16) % 44;
+          ctx.fillStyle = `rgba(235, 248, 255, ${(0.75 * (1 - rise / 44)).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sx + Math.sin(t * 14 + i) * 4, by + 2 - rise, 4 + rise * 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  } else if (variant === "foundry_ceiling_crawler") {
+    // Articulated overhead rail clamp arms gripping the ceiling gantry beam
+    ctx.strokeStyle = "#d99e32";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bx + 18, by + 6);
+    ctx.lineTo(bx + 18, railY + 6);
+    ctx.moveTo(bx + bw - 18, by + 6);
+    ctx.lineTo(bx + bw - 18, railY + 6);
+    ctx.stroke();
+    // Glowing slag dropper belly aura
+    ctx.fillStyle = `rgba(255, 120, 42, ${(corePulse * 0.5).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(cx, by + 56, 13, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (variant === "foundry_twin_pincer") {
+    // Articulated oscillating twin hydraulic pincers flanking the boiler core
+    const pinch = Math.sin(t * 10) * 5;
+    ctx.strokeStyle = "#ffcf4a";
+    ctx.lineWidth = 2.5;
+    for (const side of [-1, 1] as const) {
+      const armX = cx + side * (bw * 0.52);
+      ctx.beginPath();
+      ctx.moveTo(cx + side * 24, cy);
+      ctx.lineTo(armX + side * 8, cy - 12 - pinch);
+      ctx.moveTo(cx + side * 24, cy);
+      ctx.lineTo(armX + side * 8, cy + 12 + pinch);
+      ctx.stroke();
+    }
+    // Overloaded crimson-amber boiler core aura
+    ctx.strokeStyle = `rgba(255, 76, 58, ${(corePulse * 0.85).toFixed(2)})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18 + Math.sin(t * 14) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
 }
 
 function drawOffscreenPartnerPill(

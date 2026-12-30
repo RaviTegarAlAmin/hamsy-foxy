@@ -47,6 +47,29 @@ function getPhaseBlueprint(
   return bp.phases.find((p) => p.phase === phaseNum) ?? bp.phases[0];
 }
 
+function getPhaseBaseY(
+  phaseSpec: BossPhaseBlueprint,
+  bp: BossBlueprint,
+  deckY: number,
+): number {
+  const mode = phaseSpec.movementMode ?? "hover";
+  if (mode === "ground_tread") {
+    return deckY - bp.hitboxSize.h;
+  }
+  if (mode === "ceiling_rail") {
+    return phaseSpec.ceilingRailY ?? Math.max(200, bp.hoverY - 80);
+  }
+  if (mode === "twin_pincer") {
+    return bp.hoverY + 36;
+  }
+  return bp.hoverY;
+}
+
+function phaseUsesHoverBob(phaseSpec: BossPhaseBlueprint): boolean {
+  const mode = phaseSpec.movementMode ?? "hover";
+  return mode === "hover" || mode === "twin_pincer";
+}
+
 function getAttackSpec(
   phaseSpec: BossPhaseBlueprint,
   attackIndex: number,
@@ -869,6 +892,7 @@ function stepProjectilesAndDrones(
 function fireAttack(
   runtime: BossRuntimeState,
   bp: BossBlueprint,
+  phaseSpec: BossPhaseBlueprint,
   attack: BossAttackSpec,
   deckY: number,
 ): void {
@@ -876,18 +900,24 @@ function fireAttack(
   const bossCx = runtime.x + bp.hitboxSize.w / 2;
   const bossCy = runtime.y + bp.hitboxSize.h / 2;
   const arenaCx = runtime.arenaBounds.x + runtime.arenaBounds.w / 2;
+  const mode = phaseSpec.movementMode ?? "hover";
 
   if (attack.kind === "radial_volley") {
     const count = 5;
     for (let i = 0; i < count; i += 1) {
-      const angle = Math.PI * (0.2 + (i / (count - 1)) * 0.6);
-      const speed = 210 * speedScale;
+      // Grounded tread-crusher vents a rising slag fan from its furnace stacks;
+      // ceiling-rail crawler & hovering bosses rain downward volleys.
+      const angle =
+        mode === "ground_tread"
+          ? -Math.PI * (0.18 + (i / (count - 1)) * 0.64)
+          : Math.PI * (0.2 + (i / (count - 1)) * 0.6);
+      const speed = (mode === "ground_tread" ? 195 : 210) * speedScale;
       runtime.seq += 1;
       runtime.projectiles.push({
         id: `feather-${runtime.seq}`,
         kind: "feather",
         x: bossCx,
-        y: bossCy + 8,
+        y: mode === "ground_tread" ? runtime.y + 10 : bossCy + 8,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         r: 7,
@@ -973,6 +1003,9 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
   const deckY = getArenaDeckY(state, runtime);
   const arenaCx = runtime.arenaBounds.x + runtime.arenaBounds.w / 2;
   const hitbox = bp.hitboxSize;
+  const movementMode = phaseSpec.movementMode ?? "hover";
+  const baseY = getPhaseBaseY(phaseSpec, bp, deckY);
+  const useBob = phaseUsesHoverBob(phaseSpec);
 
   if (runtime.behavior === "defeated") {
     runtime.gramophoneTimer += dt;
@@ -1013,7 +1046,7 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
         ctx.enqueueBanter({ ...item, priority: "boss" });
       }
     }
-    steerBossSpring(state, runtime, bp, runtime.spawnPos.x, bp.hoverY, 150, dt, true);
+    steerBossSpring(state, runtime, bp, runtime.spawnPos.x, baseY, 150, dt, useBob);
     updateBossFacingTowardPlayer(state, runtime, bp);
     runtime.behaviorTimer -= dt;
     evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
@@ -1067,10 +1100,10 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
               ? runtime.arenaBounds.x + 48
               : runtime.arenaBounds.x + runtime.arenaBounds.w - hitbox.w - 48;
           runtime.targetX = sideX;
-          runtime.targetY = bp.hoverY + 18;
+          runtime.targetY = movementMode === "ceiling_rail" ? baseY : baseY + 18;
         } else {
           runtime.targetX = arenaCx - hitbox.w / 2;
-          runtime.targetY = bp.hoverY;
+          runtime.targetY = baseY;
         }
       }
 
@@ -1080,8 +1113,30 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
     }
 
     const kind = runtime.activeAttackKind ?? attack.kind;
-    const hoverTargetY = kind === "searchlight_dive" ? bp.hoverY : runtime.targetY;
-    steerBossSpring(state, runtime, bp, runtime.targetX, hoverTargetY, 210, dt, true);
+    let telegraphTargetX = runtime.targetX;
+    let telegraphTargetY = kind === "searchlight_dive" ? baseY : runtime.targetY;
+    if (movementMode === "ground_tread" && kind === "searchlight_dive") {
+      // Hold a visible steam-vent wind-up standoff before tread-charging across the floor
+      const standoffDir = runtime.targetX + hitbox.w / 2 < arenaCx ? 1 : -1;
+      telegraphTargetX = clamp(
+        runtime.targetX + standoffDir * 150,
+        runtime.arenaBounds.x + 24,
+        runtime.arenaBounds.x + runtime.arenaBounds.w - hitbox.w - 24,
+      );
+      telegraphTargetY = deckY - hitbox.h;
+    } else if (movementMode === "ceiling_rail") {
+      telegraphTargetY = baseY;
+    }
+    steerBossSpring(
+      state,
+      runtime,
+      bp,
+      telegraphTargetX,
+      telegraphTargetY,
+      210,
+      dt,
+      useBob,
+    );
     pullTowardCondenser();
     clampBossToArenaAndFloor(state, runtime, bp);
     if (kind === "saw_gear_wave") {
@@ -1146,22 +1201,22 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
         Math.abs(runtime.y - (deckY - hitbox.h)) <= 12
       ) {
         runtime.triggeredFlags.attackFired = true;
-        fireAttack(runtime, bp, { ...attack, kind }, deckY);
+        fireAttack(runtime, bp, phaseSpec, { ...attack, kind }, deckY);
       }
     } else {
       if (!runtime.triggeredFlags.attackFired) {
         runtime.triggeredFlags.attackFired = true;
-        fireAttack(runtime, bp, { ...attack, kind }, deckY);
+        fireAttack(runtime, bp, phaseSpec, { ...attack, kind }, deckY);
       }
       steerBossSpring(
         state,
         runtime,
         bp,
         runtime.targetX,
-        runtime.targetY,
+        movementMode === "ceiling_rail" ? baseY : runtime.targetY,
         180,
         dt,
-        true,
+        useBob,
       );
     }
 
@@ -1177,7 +1232,7 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
       if (runtime.behaviorTimer <= 0) {
         if (kind === "dual_shockwave" && !runtime.triggeredFlags.attackFired) {
           runtime.triggeredFlags.attackFired = true;
-          fireAttack(runtime, bp, { ...attack, kind }, deckY);
+          fireAttack(runtime, bp, phaseSpec, { ...attack, kind }, deckY);
         }
         runtime.diveLocked = false;
         runtime.behavior = "recovering";
@@ -1214,7 +1269,7 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
       enterVulnerable(ctx, runtime, bp, phaseSpec);
     }
   } else if (runtime.behavior === "recovering") {
-    steerBossSpring(state, runtime, bp, arenaCx - hitbox.w / 2, bp.hoverY, 195, dt, true);
+    steerBossSpring(state, runtime, bp, arenaCx - hitbox.w / 2, baseY, 195, dt, useBob);
     pullTowardCondenser();
     clampBossToArenaAndFloor(state, runtime, bp);
     updateBossFacingTowardPlayer(state, runtime, bp);
@@ -1331,7 +1386,7 @@ export function stepBossEncounter(ctx: MechanicPluginStepContext): void {
       runtime.behaviorTimer = Math.max(0.7, nextAttack.telegraphSec);
     }
   } else if (runtime.behavior === "phase_transition") {
-    steerBossSpring(state, runtime, bp, arenaCx - hitbox.w / 2, bp.hoverY, 220, dt, true);
+    steerBossSpring(state, runtime, bp, arenaCx - hitbox.w / 2, baseY, 220, dt, useBob);
     updateBossFacingTowardPlayer(state, runtime, bp);
     evaluateBossStrike(state, runtime, runtime, phaseSpec, dt);
     runtime.behaviorTimer -= dt;
