@@ -1,3 +1,9 @@
+import type {
+  CharacterId,
+  CutsceneSyncState,
+  CutsceneVoteAction,
+} from "@hamsy/protocol";
+
 export type CutsceneSpeaker = "foxy" | "hamsy" | "jiji" | "corvus" | "narrator";
 
 export type CutsceneExpression =
@@ -108,6 +114,24 @@ export interface CutscenePlayOptions {
   /** Preview mode exposes tabs to jump between showcase cutscenes anytime. */
   preview?: boolean;
   onComplete?: () => void;
+}
+
+export interface CutsceneProgressSnapshot {
+  cutsceneId: string;
+  sceneIndex: number;
+  turnIndex: number;
+  totalTurnsByScene: number[];
+  preview: boolean;
+}
+
+interface CutsceneOnlineSync {
+  localRole: CharacterId;
+  state: CutsceneSyncState;
+  onVote: (
+    action: CutsceneVoteAction,
+    sceneIndex: number,
+    turnIndex: number,
+  ) => void;
 }
 
 // ---------------- Keyframe image paths ----------------
@@ -1109,6 +1133,7 @@ export class CutscenePlayer {
   private preview = false;
   private onComplete: (() => void) | null = null;
   private running = false;
+  private onlineSync: CutsceneOnlineSync | null = null;
 
   private sceneIndex = 0;
   private turnIndex = 0;
@@ -1146,6 +1171,82 @@ export class CutscenePlayer {
     return this.running ? (this.def?.id ?? null) : null;
   }
 
+  getProgress(): CutsceneProgressSnapshot | null {
+    if (!this.running || !this.def) return null;
+    return {
+      cutsceneId: this.def.id,
+      sceneIndex: this.sceneIndex,
+      turnIndex: this.turnIndex,
+      totalTurnsByScene: this.def.scenes.map((s) => s.turns.length),
+      preview: this.preview,
+    };
+  }
+
+  clearOnlineSync(): void {
+    this.onlineSync = null;
+  }
+
+  applyOnlineSync(
+    localRole: CharacterId,
+    syncState: CutsceneSyncState,
+    onVote: (
+      action: CutsceneVoteAction,
+      sceneIndex: number,
+      turnIndex: number,
+    ) => void,
+  ): void {
+    if (!syncState.active || !syncState.cutsceneId) {
+      this.onlineSync = null;
+      if (this.running && !this.preview) {
+        this.close(true);
+      }
+      return;
+    }
+
+    const def = getCutscene(syncState.cutsceneId);
+    if (!def || def.scenes.length === 0) return;
+
+    const targetScene = Math.max(
+      0,
+      Math.min(def.scenes.length - 1, syncState.sceneIndex),
+    );
+    const maxTurn = Math.max(0, (def.scenes[targetScene]?.turns.length ?? 1) - 1);
+    const targetTurn = Math.max(0, Math.min(maxTurn, syncState.turnIndex));
+
+    if (!this.running || this.preview || this.def?.id !== def.id) {
+      this.ensureDom();
+      if (this.running) this.close(false);
+      this.preview = false;
+      this.onComplete = null;
+      this.onlineSync = { localRole, state: syncState, onVote };
+      this.startDef(def);
+      if (targetScene !== 0 || targetTurn !== 0) {
+        const now = performance.now();
+        this.sceneIndex = targetScene;
+        this.turnIndex = targetTurn;
+        this.sceneEnteredAt = now;
+        this.applyCurrentTurn(now, false);
+      }
+      return;
+    }
+
+    this.onlineSync = { localRole, state: syncState, onVote };
+
+    if (this.sceneIndex !== targetScene || this.turnIndex !== targetTurn) {
+      const now = performance.now();
+      const prevScene = this.def.scenes[this.sceneIndex];
+      const movedScene = this.sceneIndex !== targetScene;
+      if (movedScene && prevScene) {
+        this.prevSceneImageUrl = this.resolveSceneImageUrl(prevScene, now);
+        this.prevSceneCam = { ...this.curCam };
+        this.sceneEnteredAt = now;
+      }
+      this.sceneIndex = targetScene;
+      this.turnIndex = targetTurn;
+      this.applyCurrentTurn(now, !movedScene);
+    }
+  }
+
   play(cutsceneId: string, opts?: CutscenePlayOptions): boolean {
     const def = getCutscene(cutsceneId);
     if (!def || def.scenes.length === 0) return false;
@@ -1153,12 +1254,17 @@ export class CutscenePlayer {
     if (this.running) this.close(false);
     this.preview = Boolean(opts?.preview);
     this.onComplete = opts?.onComplete ?? null;
+    if (this.preview) this.onlineSync = null;
     this.startDef(def);
     return true;
   }
 
   skip(): void {
     if (!this.running) return;
+    if (this.onlineSync && !this.preview) {
+      this.onlineSync.onVote("skip", this.sceneIndex, this.turnIndex);
+      return;
+    }
     this.close(false);
   }
 
@@ -1260,6 +1366,7 @@ export class CutscenePlayer {
   private close(completed: boolean): void {
     const cb = this.onComplete;
     this.onComplete = null;
+    this.onlineSync = null;
     this.running = false;
     this.def = null;
     if (this.rafId) {
@@ -1278,6 +1385,10 @@ export class CutscenePlayer {
     if (!def || !this.running) return;
     if (this.revealChars < this.totalChars) {
       this.revealChars = this.totalChars;
+      return;
+    }
+    if (this.onlineSync && !this.preview) {
+      this.onlineSync.onVote("next", this.sceneIndex, this.turnIndex);
       return;
     }
     const scene = def.scenes[this.sceneIndex];
@@ -2148,9 +2259,26 @@ export class CutscenePlayer {
 
     if (this.revealChars >= this.totalChars) {
       const bob = Math.sin(now / 150) * 1.8;
-      const label = this.isLastTurn() ? "PLAY ▶" : "NEXT ▼";
+      const baseLabel = this.isLastTurn() ? "PLAY ▶" : "NEXT ▼";
+      let label = baseLabel;
+      let labelColor = turn.speaker === "narrator" ? "#7a4e16" : "#241910";
+      const sync = this.onlineSync && !this.preview ? this.onlineSync : null;
+      if (sync && sync.state.requiredVotes > 1) {
+        const count = sync.state.nextVotes.length;
+        const req = sync.state.requiredVotes;
+        const selfVoted = sync.state.nextVotes.includes(sync.localRole);
+        if (selfVoted) {
+          label = `READY (${count}/${req}) · WAITING...`;
+          labelColor = "#1f6f5b";
+        } else if (count > 0) {
+          label = `PARTNER READY (${count}/${req}) · ${baseLabel}`;
+          labelColor = "#8a3d0f";
+        } else {
+          label = `${baseLabel} (0/${req})`;
+        }
+      }
       ctx.font = font(900, 11);
-      ctx.fillStyle = turn.speaker === "narrator" ? "#7a4e16" : "#241910";
+      ctx.fillStyle = labelColor;
       ctx.textAlign = "right";
       ctx.fillText(label, bubbleX + bubbleW - 14, by + boxH - 11 + bob);
     }
@@ -2186,17 +2314,23 @@ export class CutscenePlayer {
       );
     }
 
-    ctx.fillStyle = "#18242e";
+    const sync = this.onlineSync && !this.preview ? this.onlineSync : null;
+    const onlineMulti = Boolean(sync && sync.state.requiredVotes > 1);
+    const skipCount = sync?.state.skipVotes.length ?? 0;
+    const skipReq = sync?.state.requiredVotes ?? 1;
+    const selfSkip = Boolean(sync && sync.state.skipVotes.includes(sync.localRole));
+
+    ctx.fillStyle = selfSkip ? "#203b35" : skipCount > 0 ? "#3d2918" : "#18242e";
     pathRoundRect(ctx, SKIP_RECT.x, SKIP_RECT.y, SKIP_RECT.w, SKIP_RECT.h, 5);
     ctx.fill();
-    ctx.strokeStyle = BRASS;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = selfSkip ? "#7be3c3" : skipCount > 0 ? AMBER : BRASS;
+    ctx.lineWidth = skipCount > 0 ? 2 : 1.5;
     ctx.stroke();
     ctx.font = font(800, 11);
-    ctx.fillStyle = PARCHMENT;
+    ctx.fillStyle = selfSkip ? "#aef5de" : skipCount > 0 ? "#ffe59e" : PARCHMENT;
     ctx.textAlign = "center";
     ctx.fillText(
-      "SKIP [ESC]",
+      onlineMulti && skipCount > 0 ? `SKIP ${skipCount}/${skipReq}` : "SKIP [ESC]",
       SKIP_RECT.x + SKIP_RECT.w / 2,
       SKIP_RECT.y + SKIP_RECT.h / 2 + 0.5,
     );
@@ -2213,7 +2347,12 @@ export class CutscenePlayer {
     ctx.fillStyle = MUTED;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("CLICK / SPACE / ENTER TO ADVANCE · ESC TO SKIP", 20, y);
+    const sync = this.onlineSync && !this.preview ? this.onlineSync : null;
+    const footerText =
+      sync && sync.state.requiredVotes > 1
+        ? "ONLINE 2P · CLICK / SPACE TO READY · ESC TO VOTE SKIP (BOTH MUST AGREE)"
+        : "CLICK / SPACE / ENTER TO ADVANCE · ESC TO SKIP";
+    ctx.fillText(footerText, 20, y);
 
     const dotSpacing = 12;
     const totalW = (scene.turns.length - 1) * dotSpacing;

@@ -2,6 +2,8 @@ import type { GameState, PlayerInput } from "@hamsy/engine";
 import {
   type CharacterId,
   type ChatMessage,
+  type CutsceneSyncState,
+  type CutsceneVoteAction,
   type SnapshotDelta as ProtocolSnapshotDelta,
   applySnapshotDelta,
   extractSnapshotDelta,
@@ -11,6 +13,8 @@ import {
 
 export {
   type ChatMessage,
+  type CutsceneSyncState,
+  type CutsceneVoteAction,
   applySnapshotDelta,
   extractSnapshotDelta,
   inputsEqual,
@@ -33,6 +37,7 @@ export interface NetCallbacks {
   onChatMessage?: (msg: ChatMessage) => void;
   onChatHistory?: (messages: ChatMessage[]) => void;
   onChatRateLimited?: (retryAfterMs: number) => void;
+  onCutsceneState?: (state: CutsceneSyncState) => void;
 }
 
 export interface RoomClientOptions {
@@ -245,6 +250,25 @@ export class RoomClient {
         this.cb.onChatHistory?.(cleaned);
       } else if (msg.type === "chat_rate_limited") {
         this.cb.onChatRateLimited?.(Number(msg.retryAfterMs ?? 2000));
+      } else if (
+        msg.type === "cutscene_state" &&
+        msg.state &&
+        typeof msg.state === "object"
+      ) {
+        const s = msg.state as Record<string, unknown>;
+        const toRoles = (raw: unknown): CharacterId[] =>
+          Array.isArray(raw)
+            ? raw.filter((r): r is CharacterId => r === "foxy" || r === "hamsy")
+            : [];
+        this.cb.onCutsceneState?.({
+          active: Boolean(s.active),
+          cutsceneId: typeof s.cutsceneId === "string" ? s.cutsceneId : null,
+          sceneIndex: Number(s.sceneIndex ?? 0),
+          turnIndex: Number(s.turnIndex ?? 0),
+          nextVotes: toRoles(s.nextVotes),
+          skipVotes: toRoles(s.skipVotes),
+          requiredVotes: Math.max(1, Number(s.requiredVotes ?? 1)),
+        });
       }
     } catch {
       // ignore malformed packet
@@ -303,6 +327,42 @@ export class RoomClient {
   sendChat(text: string): void {
     if (isSocketOpen(this.ws)) {
       this.ws.send(JSON.stringify({ type: "chat", text }));
+    }
+  }
+
+  sendCutsceneStart(
+    cutsceneId: string,
+    totalTurnsByScene: number[],
+    sceneIndex = 0,
+    turnIndex = 0,
+  ): void {
+    if (isSocketOpen(this.ws)) {
+      this.ws.send(
+        JSON.stringify({
+          type: "cutscene_start",
+          cutsceneId,
+          totalTurnsByScene,
+          sceneIndex,
+          turnIndex,
+        }),
+      );
+    }
+  }
+
+  sendCutsceneVote(
+    action: CutsceneVoteAction,
+    sceneIndex?: number,
+    turnIndex?: number,
+  ): void {
+    if (isSocketOpen(this.ws)) {
+      this.ws.send(
+        JSON.stringify({
+          type: "cutscene_vote",
+          action,
+          sceneIndex,
+          turnIndex,
+        }),
+      );
     }
   }
 

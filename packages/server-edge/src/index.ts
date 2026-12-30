@@ -9,8 +9,14 @@ import {
   type CharacterId,
   type ChatMessage,
   type ClientPacket,
+  type CutsceneVoteAction,
+  type RoomCutsceneRecord,
   type ServerPacket,
+  applyRoomCutsceneVote,
+  reconcileRoomCutscenePlayers,
   sanitizeChatText,
+  startRoomCutscene,
+  toPublicCutsceneState,
 } from "@hamsy/protocol";
 import {
   CHAT_HISTORY_LIMIT,
@@ -68,7 +74,56 @@ export class GameRoom extends Server<Env> {
     this.ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS chat_log (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL)",
     );
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS cutscene_state (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)",
+    );
     this.schemaReady = true;
+  }
+
+  private getConnectedRoles(excludeId?: string): CharacterId[] {
+    const roles: CharacterId[] = [];
+    for (const c of this.getConnections()) {
+      if (excludeId && c.id === excludeId) continue;
+      const role = this.resolveRole(c as Connection<ConnectionMeta>);
+      if (!roles.includes(role)) roles.push(role);
+    }
+    return roles;
+  }
+
+  private loadCutsceneRecord(): RoomCutsceneRecord | null {
+    this.ensureChatSchema();
+    const rows = this.ctx.storage.sql
+      .exec<{ json: string }>("SELECT json FROM cutscene_state WHERE id = 1")
+      .toArray();
+    if (rows.length === 0) return null;
+    try {
+      const parsed = JSON.parse(rows[0].json) as RoomCutsceneRecord;
+      return parsed && parsed.active ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveCutsceneRecord(record: RoomCutsceneRecord | null): void {
+    this.ensureChatSchema();
+    if (!record || !record.active) {
+      this.ctx.storage.sql.exec("DELETE FROM cutscene_state WHERE id = 1");
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO cutscene_state (id, json) VALUES (1, ?)",
+      JSON.stringify(record),
+    );
+  }
+
+  private broadcastCutsceneState(record: RoomCutsceneRecord, excludeIds?: string[]): void {
+    this.broadcast(
+      JSON.stringify({
+        type: "cutscene_state",
+        state: toPublicCutsceneState(record),
+      } satisfies RoomServerPacket),
+      excludeIds,
+    );
   }
 
   private async refreshAlarm(): Promise<void> {
@@ -155,6 +210,16 @@ export class GameRoom extends Server<Env> {
       } satisfies RoomServerPacket),
       [connection.id],
     );
+
+    const activeCutscene = this.loadCutsceneRecord();
+    if (activeCutscene) {
+      const reconciled = reconcileRoomCutscenePlayers(
+        activeCutscene,
+        this.getConnectedRoles(),
+      );
+      this.saveCutsceneRecord(reconciled.record);
+      this.broadcastCutsceneState(reconciled.record);
+    }
   }
 
   override async onMessage(
@@ -163,9 +228,9 @@ export class GameRoom extends Server<Env> {
   ): Promise<void> {
     if (typeof message !== "string") return;
 
-    let parsed: { type?: unknown; text?: unknown } | null = null;
+    let parsed: Record<string, unknown> | null = null;
     try {
-      parsed = JSON.parse(message) as { type?: unknown; text?: unknown };
+      parsed = JSON.parse(message) as Record<string, unknown>;
     } catch {
       return;
     }
@@ -176,6 +241,16 @@ export class GameRoom extends Server<Env> {
       return;
     }
 
+    if (parsed.type === "cutscene_start") {
+      await this.handleCutsceneStart(connection, parsed);
+      return;
+    }
+
+    if (parsed.type === "cutscene_vote") {
+      await this.handleCutsceneVote(connection, parsed);
+      return;
+    }
+
     if (
       parsed.type === "input" ||
       parsed.type === "snapshot" ||
@@ -183,7 +258,61 @@ export class GameRoom extends Server<Env> {
       parsed.type === "sync_req"
     ) {
       this.broadcast(message, [connection.id]);
+      if (parsed.type === "sync_req") {
+        const activeCutscene = this.loadCutsceneRecord();
+        if (activeCutscene) {
+          connection.send(
+            JSON.stringify({
+              type: "cutscene_state",
+              state: toPublicCutsceneState(activeCutscene),
+            } satisfies RoomServerPacket),
+          );
+        }
+      }
     }
+  }
+
+  private async handleCutsceneStart(
+    connection: Connection<ConnectionMeta>,
+    parsed: Record<string, unknown>,
+  ): Promise<void> {
+    const sender = this.resolveRole(connection);
+    if (sender !== "foxy") return;
+    await this.refreshAlarm();
+    const requiredVotes = Math.max(1, this.getConnectedRoles().length);
+    const record = startRoomCutscene(
+      typeof parsed.cutsceneId === "string" ? parsed.cutsceneId : "",
+      parsed.totalTurnsByScene,
+      requiredVotes,
+      typeof parsed.sceneIndex === "number" ? parsed.sceneIndex : 0,
+      typeof parsed.turnIndex === "number" ? parsed.turnIndex : 0,
+    );
+    if (!record) return;
+    this.saveCutsceneRecord(record);
+    this.broadcastCutsceneState(record);
+  }
+
+  private async handleCutsceneVote(
+    connection: Connection<ConnectionMeta>,
+    parsed: Record<string, unknown>,
+  ): Promise<void> {
+    const action = parsed.action;
+    if (action !== "next" && action !== "skip") return;
+    const active = this.loadCutsceneRecord();
+    if (!active) return;
+
+    await this.refreshAlarm();
+    const voter = this.resolveRole(connection);
+    const result = applyRoomCutsceneVote(
+      active,
+      voter,
+      action as CutsceneVoteAction,
+      typeof parsed.sceneIndex === "number" ? parsed.sceneIndex : undefined,
+      typeof parsed.turnIndex === "number" ? parsed.turnIndex : undefined,
+    );
+    if (!result.changed) return;
+    this.saveCutsceneRecord(result.record);
+    this.broadcastCutsceneState(result.record);
   }
 
   private async handleChatMessage(
@@ -258,6 +387,17 @@ export class GameRoom extends Server<Env> {
       this.schemaReady = false;
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
+      return;
+    }
+
+    const activeCutscene = this.loadCutsceneRecord();
+    if (activeCutscene) {
+      const remainingRoles = this.getConnectedRoles(connection.id);
+      const reconciled = reconcileRoomCutscenePlayers(activeCutscene, remainingRoles);
+      if (reconciled.changed) {
+        this.saveCutsceneRecord(reconciled.record);
+        this.broadcastCutsceneState(reconciled.record, [connection.id]);
+      }
     }
   }
 

@@ -1,4 +1,17 @@
 export { MAX_CHAT_LEN, sanitizeChatText } from "./chat_utils.js";
+export {
+  type CutsceneRole,
+  type CutsceneSyncState,
+  type CutsceneVoteAction,
+  type RoomCutsceneRecord,
+  applyRoomCutsceneVote,
+  createInactiveCutsceneState,
+  createInactiveRoomCutscene,
+  reconcileRoomCutscenePlayers,
+  startRoomCutscene,
+  toPublicCutsceneState,
+} from "./cutscene_sync.js";
+import type { CutsceneSyncState, CutsceneVoteAction } from "./cutscene_sync.js";
 
 export type CharacterId = "foxy" | "hamsy";
 
@@ -46,7 +59,20 @@ export function applySnapshotDelta<TState extends { platforms: unknown; hints: u
 export type ClientPacket<TState = unknown, TDelta = unknown> =
   | { type: "sync_req" }
   | { type: "input"; seq: number; input: PlayerInput }
-  | { type: "chat"; text: string };
+  | { type: "chat"; text: string }
+  | {
+      type: "cutscene_start";
+      cutsceneId: string;
+      totalTurnsByScene: number[];
+      sceneIndex?: number;
+      turnIndex?: number;
+    }
+  | {
+      type: "cutscene_vote";
+      action: CutsceneVoteAction;
+      sceneIndex?: number;
+      turnIndex?: number;
+    };
 
 export type ServerPacket<TState = unknown, TDelta = unknown> =
   | { type: "welcome"; character: CharacterId; roomId: string }
@@ -57,7 +83,8 @@ export type ServerPacket<TState = unknown, TDelta = unknown> =
   | { type: "snapshot_delta"; seq: number; delta: TDelta }
   | { type: "chat"; id: number; sender: CharacterId; text: string; ts: number }
   | { type: "chat_history"; messages: ChatMessage[] }
-  | { type: "chat_rate_limited"; message: string };
+  | { type: "chat_rate_limited"; message: string }
+  | { type: "cutscene_state"; state: CutsceneSyncState };
 
 export function normalizeRoomCode(raw: string): string {
   if (typeof raw !== "string") return "";

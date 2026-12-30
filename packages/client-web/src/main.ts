@@ -211,6 +211,18 @@ function beginCutscene(cutsceneId: string, preview: boolean): void {
   keys.clear();
   touchPad.clearAll();
   setMobileDrawerOpen(false);
+  if (!preview && roomClient.role === "foxy") {
+    const progress = cutscenePlayer.getProgress();
+    if (progress) {
+      roomClient.sendSnapshot(state);
+      roomClient.sendCutsceneStart(
+        progress.cutsceneId,
+        progress.totalTurnsByScene,
+        progress.sceneIndex,
+        progress.turnIndex,
+      );
+    }
+  }
 }
 
 function maybePlayStageIntroCutscene(stageId: string): void {
@@ -262,7 +274,10 @@ function showRoomBadge(code: string | null): void {
   }
 }
 
-function enterGame(stageId: string): void {
+function enterGame(
+  stageId: string,
+  opts?: { skipIntroCutscene?: boolean },
+): void {
   activeCustomDef = null;
   recordedClearForStageId = null;
   inGame = true;
@@ -274,7 +289,9 @@ function enterGame(stageId: string): void {
   homeScreen.classList.add("hidden");
   gameShell.classList.remove("hidden");
   renderStageSelectors();
-  maybePlayStageIntroCutscene(stageId);
+  if (!opts?.skipIntroCutscene) {
+    maybePlayStageIntroCutscene(stageId);
+  }
 }
 
 function renderStageSelectors(): void {
@@ -430,6 +447,9 @@ const roomChat = new RoomChatWidget({
 const roomClient = new RoomClient({
   onStatus: (status, detail) => {
     statusEl.textContent = detail;
+    if (status === "offline" || status === "error") {
+      cutscenePlayer.clearOnlineSync();
+    }
     if (status === "offline") {
       roomChat.setRoomActive(false);
       touchPad.setOnlineRole(null);
@@ -441,6 +461,30 @@ const roomClient = new RoomClient({
     showRoomBadge(roomClient.roomCode);
     roomChat.setRoomActive(inGame, roomClient.roomCode);
     statusEl.textContent = `Room ${roomClient.roomCode} · You are ${role.toUpperCase()} (${players}/2 players)`;
+    if (role === "foxy") {
+      const progress = cutscenePlayer.getProgress();
+      if (progress && !progress.preview) {
+        roomClient.sendCutsceneStart(
+          progress.cutsceneId,
+          progress.totalTurnsByScene,
+          progress.sceneIndex,
+          progress.turnIndex,
+        );
+      }
+    }
+  },
+  onCutsceneState: (syncState) => {
+    const role = roomClient.role;
+    if (!role) return;
+    if (syncState.active && syncState.cutsceneId) {
+      seenStageCutscenes.add(syncState.cutsceneId);
+      keys.clear();
+      touchPad.clearAll();
+      setMobileDrawerOpen(false);
+    }
+    cutscenePlayer.applyOnlineSync(role, syncState, (action, sceneIndex, turnIndex) => {
+      roomClient.sendCutsceneVote(action, sceneIndex, turnIndex);
+    });
   },
   onRemoteInput: (inp) => {
     remoteHamsyInput = inp;
@@ -497,7 +541,7 @@ function handleJoinFromHome(): void {
   }
   homeErrorEl.textContent = "";
   homeCodeInput.value = cleaned;
-  enterGame(selectedStartStageId);
+  enterGame(selectedStartStageId, { skipIntroCutscene: true });
   showRoomBadge(cleaned);
   roomClient.connect(cleaned);
 }
